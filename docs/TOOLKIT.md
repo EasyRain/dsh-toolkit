@@ -364,7 +364,7 @@ table_diff a=<术语表> b=<loc 表> mapA=<映射 csv/properties>
 
 ## dsh-version-support
 
-**本插件按"一份代码支持整条 0.2.x 线"设计**，`package.json` 里声明 `engines.dsh = ">=0.2.0-rc.2 <0.3.0-0"`
+**本插件按"一份代码支持 0.2.x / 0.3.x 线"设计**，`package.json` 里声明 `engines.dsh = ">=0.2.0-rc.2 <0.4.0-0"`
 （DSH 0.2.1 起，插件**激活**前会先看 `engines.dsh`：**有这个声明就只看它**；没有才看 `@deepseek-ai/dsh` / `@deepseek-ai/dsh-*` 的 peer；
 不满足会以 `incompatible-version` **拦住安装与激活** —— 连 profile 启动都会 throw，除非对该"精确宿主版本"有豁免记录）。
 
@@ -374,8 +374,9 @@ table_diff a=<术语表> b=<loc 表> mapA=<映射 csv/properties>
 > 判据：`dsh --version`（= 内核版本）+ 插件管理器的 `incompatible with dsh <版本>` 日志。
 
 - **族开关（默认全关）**：七族**默认全部关闭**，装完到「设置 → 工具集」按需开启（开关**即时生效**、不用重启；`toolkit_help` 常开且不可关）。**当前哪些族启用、怎么开**：问 `toolkit_help {topic:"families"}` —— 那段文案由代码生成、始终与实现一致，所以这里只指路、不复制一份（避免两处说法漂移）。
-- **已实测的四条线**：`0.2.0-rc.2` / `0.2.1-rc.2` / `0.2.1-rc.4`（NEXT 2.0.21 内核）/ **`0.2.2-rc.1`（NEXT 2.0.22）**上均通过闸门，且**运行时**都验过（0.2.1：七段 `apply ok`、
+- **已实测的线**：`0.2.0-rc.2` / `0.2.1-rc.2` / `0.2.1-rc.4`（NEXT 2.0.21 内核）/ `0.2.2-rc.1`（NEXT 2.0.22）/ `0.2.2-rc.5`（NEXT 2.0.24）/ `0.2.3-alpha.4`（NEXT 2.0.26）/ **`0.3.0-rc.1`（官方 0.3.0-rc.1）**上均通过闸门，且**运行时**都验过（0.2.1：七段 `apply ok`、
   五族工具实测可用、设置开关 `applies:"live"`、checkpoint 的 `fs/write-intent`/`fs/edit-intent` 留底照常触发；0.2.2：七段 `apply ok`、六族工具逐一实调、31 套件全绿）。
+  **0.3.0-rc.1 的激活闸门是实测出来的**：`<0.3.0-0` 把 0.3.0-rc.1 挡在门外（预发布标识 `rc` > `0`），插件管理器报 `incompatible-version`、工具一个都没注册；放宽到 `<0.4.0-0` 后恢复。
   0.2.1 的破坏性变更（移除 `./invariant` 导出与 `@deepseek-ai/dsh-invariants`、输入区统计行拆成 `activity`/`usage`、
   工具展示去掉 `both`、子路径插件不再读独立 `package.json`）**本插件一条都没用到**；0.2.2 移除整组 `ops_bash`/`ops_read`/`ops_write`/`ops_grep`/`ops_glob`/`ops_discover_tools`
   **同样一条都没用到**（受影响的是 `dsh-ops`，与本插件无关）。

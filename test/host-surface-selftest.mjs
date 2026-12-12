@@ -116,6 +116,15 @@ console.log('== tools/pre-execute hook captures the files a mutation tool will t
     const ignored = checkpoint.listJournal({ sessionKey: 'selftest', limit: 50 }).length
     hook.handler({ name: 'session_read', args: { file_path: join(WS, 'a.txt') } }, () => {})
     ok('non-mutation tools are ignored', checkpoint.listJournal({ sessionKey: 'selftest', limit: 50 }).length === ignored)
+
+    // apply_patch（宿主 0.2.3 起默认编辑工具）只有补丁文本、没有路径字段
+    writeFileSync(join(WS, 'a.txt'), 'one\ntwo\nthree\n')   // 内容变了才会留下新的 pre-image（同路径同 hash 会去重）
+    const beforePatch = checkpoint.listJournal({ sessionKey: 'selftest', limit: 50 }).length
+    hook.handler({ name: 'apply_patch', input: '*** Begin Patch\n*** Update File: ' + join(WS, 'a.txt') + '\n@@\n-a\n+b\n*** End Patch' }, () => {})
+    ok('apply_patch: paths parsed from the patch text are captured', checkpoint.listJournal({ sessionKey: 'selftest', limit: 50 }).length === beforePatch + 1)
+    const beforeAdd = checkpoint.listJournal({ sessionKey: 'selftest', limit: 50 }).length
+    hook.handler({ name: 'apply_patch', input: '*** Begin Patch\n*** Add File: ' + join(WS, 'brand-new.txt') + '\n+hello\n*** End Patch' }, () => {})
+    ok('apply_patch: Add File is skipped (no pre-image exists)', checkpoint.listJournal({ sessionKey: 'selftest', limit: 50 }).length === beforeAdd)
 }
 
 console.log('== commands are callable ==')

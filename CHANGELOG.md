@@ -4,6 +4,17 @@
 > 本机运维目录下的 `sessions\dsh-plugin\docs\2026-10-10-generic-diff\LOG.md`（不随包发布）。
 > 改动流程：改源码 → 跑 `test/*-selftest.mjs` → **手动同步进 `~\.dsh\profiles\<名>\node_modules\dsh-toolkit`**（profile 的安装副本不会被 `pnpm install file:` 刷新 —— lockfile 条目没变就不动，所以只能手抄或跑 `bin/install-toolkit.mjs`）→ 重启宿主。
 
+## 0.12.10 — 2026-12-13（内核 0.3.0-rc.1 兼容：放宽 engines；`apply_patch` 的改动也进 journal）
+
+- **激活闸门被实测撞上**：官方 DSH 0.3.0-rc.1 里插件显示「未运行」，插件管理器报 `incompatible-version`
+  —— `engines.dsh = ">=0.2.0-rc.2 <0.3.0-0"` 把 `0.3.0-rc.1` 挡在门外（预发布标识 `rc` > `0`，所以 `0.3.0-rc.1 > 0.3.0-0`）。
+  放宽为 `>=0.2.0-rc.2 <0.4.0-0`，覆盖 0.3.0-rc.1 与后续 0.3.x。
+- **checkpoint journal 补上 `apply_patch`**：宿主 0.2.3 起文件编辑默认换成 `apply_patch`，参数只有 `{ input: 补丁文本 }`，
+  没有 `file_path` / `path` ⇒ 原留底钩子解析不到目标（实测：同一文件用宿主 `edit` 改会留 pre-image，用 `apply_patch` 改则没有）。
+  现在从 `*** Update File:` / `*** Delete File:` / `*** Move to:` 提取路径；`*** Add File:` 跳过（新建文件没有旧内容可留）。
+- 回归 +2 条（补丁路径被抓、`Add File` 被跳过）。
+  全量 **40 套件 / 1,716 断言**（0 failed；断言数随本机会话数 ±1～2）；`check-package` 62/62；schema 不变（36,571 B）。
+
 ## 0.12.9 — 2026-11-21（引号未闭合时给可执行提示：这是 bash 的 POSIX 语义，不是工具的转义 bug）
 
 现象：
