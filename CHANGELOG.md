@@ -4,6 +4,14 @@
 > 本机运维目录下的 `sessions\dsh-plugin\docs\2026-10-10-generic-diff\LOG.md`（不随包发布）。
 > 改动流程：改源码 → 跑 `test/*-selftest.mjs` → **手动同步进 `~\.dsh\profiles\<名>\node_modules\dsh-toolkit`**（profile 的安装副本不会被 `pnpm install file:` 刷新 —— lockfile 条目没变就不动，所以只能手抄或跑 `bin/install-toolkit.mjs`）→ 重启宿主。
 
+## 0.12.11 — 2026-12-13（修 0.12.10 的 `apply_patch` 留底：宿主把补丁放在 `exec.args.input`）
+
+0.12.10 只处理了「补丁直接挂在 `exec.input`」的形状，真实宿主是 `exec.args = { input: patch }` ⇒ 钩子仍解析不到路径。
+重启后实测：`apply_patch` 改文件依然没有 pre-image，同文件用 `edit` 改则有 —— 根因是形状没覆盖全，不是钩子没挂上。
+
+现在三种形状都取：`exec.input` 字符串 / `args` 本身是字符串 / `args.input`。回归 +1（两种补丁形状都测）。
+全量 **40 套件 / 1,717 断言**；`check-package` 62/62；schema 不变（36,571 B）。
+
 ## 0.12.10 — 2026-12-13（内核 0.3.0-rc.1 兼容：放宽 engines；`apply_patch` 的改动也进 journal）
 
 - **激活闸门被实测撞上**：官方 DSH 0.3.0-rc.1 里插件显示「未运行」，插件管理器报 `incompatible-version`
