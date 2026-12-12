@@ -4,6 +4,14 @@
 > 本机运维目录下的 `sessions\dsh-plugin\docs\2026-10-10-generic-diff\LOG.md`（不随包发布）。
 > 改动流程：改源码 → 跑 `test/*-selftest.mjs` → **手动同步进 `~\.dsh\profiles\<名>\node_modules\dsh-toolkit`**（profile 的安装副本不会被 `pnpm install file:` 刷新 —— lockfile 条目没变就不动，所以只能手抄或跑 `bin/install-toolkit.mjs`）→ 重启宿主。
 
+## 0.12.12 — 2026-12-13（`apply_patch` 的**相对路径**按会话 cwd 解析）
+
+0.12.11 修好参数形状后，绝对路径能留底，但 `*** Update File: tmp/x` 这类相对路径仍然丢：
+钩子里 `resolve()` 用的是宿主进程 cwd（profile 目录），不是调用方会话的工作区。
+现在优先取 `exec.agent.session.header.cwd`（再退 `exec.session.header.cwd` / `exec.cwd`）解析相对路径；
+同一条路径解析也覆盖 `write` / `edit` 等工具传相对路径的情况。回归 +1（相对路径用例）。
+全量 **40 套件 / 1,718 断言**；`check-package` 62/62；schema 不变（36,571 B）。
+
 ## 0.12.11 — 2026-12-13（修 0.12.10 的 `apply_patch` 留底：宿主把补丁放在 `exec.args.input`）
 
 0.12.10 只处理了「补丁直接挂在 `exec.input`」的形状，真实宿主是 `exec.args = { input: patch }` ⇒ 钩子仍解析不到路径。

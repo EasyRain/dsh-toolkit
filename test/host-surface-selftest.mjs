@@ -127,6 +127,11 @@ console.log('== tools/pre-execute hook captures the files a mutation tool will t
     const beforeFlat = checkpoint.listJournal({ sessionKey: 'selftest', limit: 50 }).length
     hook.handler({ name: 'apply_patch', input: '*** Begin Patch\n*** Update File: ' + join(WS, 'a.txt') + '\n@@\n-a\n+b\n*** End Patch' }, () => {})
     ok('apply_patch: flat exec.input shape also captured', checkpoint.listJournal({ sessionKey: 'selftest', limit: 50 }).length === beforeFlat + 1)
+    // 相对路径：必须按调用方会话的 cwd 解析（宿主进程 cwd 是 profile 目录）
+    writeFileSync(join(WS, 'a.txt'), 'one\ntwo\nthree\nfour\nfive\n')
+    const beforeRel = checkpoint.listJournal({ sessionKey: 'selftest', limit: 50 }).length
+    hook.handler({ name: 'apply_patch', args: { input: '*** Begin Patch\n*** Update File: a.txt\n@@\n-a\n+b\n*** End Patch' }, agent: { session: { header: { cwd: WS } } } }, () => {})
+    ok('apply_patch: relative paths resolve against the session cwd', checkpoint.listJournal({ sessionKey: 'selftest', limit: 50 }).length === beforeRel + 1)
     const beforeAdd = checkpoint.listJournal({ sessionKey: 'selftest', limit: 50 }).length
     hook.handler({ name: 'apply_patch', input: '*** Begin Patch\n*** Add File: ' + join(WS, 'brand-new.txt') + '\n+hello\n*** End Patch' }, () => {})
     ok('apply_patch: Add File is skipped (no pre-image exists)', checkpoint.listJournal({ sessionKey: 'selftest', limit: 50 }).length === beforeAdd)
