@@ -4,6 +4,16 @@
 > 本机运维目录下的 `sessions\dsh-plugin\docs\2026-10-10-generic-diff\LOG.md`（不随包发布）。
 > 改动流程：改源码 → 跑 `test/*-selftest.mjs` → **手动同步进 `~\.dsh\profiles\<名>\node_modules\dsh-toolkit`**（profile 的安装副本不会被 `pnpm install file:` 刷新 —— lockfile 条目没变就不动，所以只能手抄或跑 `bin/install-toolkit.mjs`）→ 重启宿主。
 
+## 0.12.13 — 2026-12-27（兼容内核 0.4.0-rc.1：放宽 engines；0.4 破坏性变更核对 + 真机冒烟）
+
+- DSH 0.4.0-rc.1 上插件再次被 `engines.dsh` 闸门拦下：`<0.4.0-0` 不含 `0.4.0-rc.1`（预发布标识 `rc` > `0`，`incompatible-version`，工具全没注册）。
+  放宽为 `>=0.2.0-rc.2 <0.5.0-0`。
+- 核对 0.4.0 的破坏性变更（Cordis 事件选项对象化、服务键分隔符 `.`→`:`、Agent/Session/Forge 接口重构、工具注册表声明方式调整、移除 workflow/Ralph 等）——
+  本插件**一条都没用到受影响接口**（`ctx.on` 第三参已是对象、`ctx.inject`/`ctx.get` 无带点键名、不碰 Agent/Session/Forge 创建接口、不用 workflow/Ralph）。
+- 放宽后真机冒烟（0.4.0-rc.1）：15 工具全部注册；`bash`（前台 + 后台 job）、`file`、`session_list`/`session_read`、`ast_search`/`ast_edit`、
+  `table_peek`、`checkpoint`（`apply_patch` 的 journal 留底）、`toolkit_help`、`settings.form`、`/checkpoint`+`/rewind` 均正常。
+- 全量 **40 套件 / 1,718 断言**；`check-package` 62/62；`docs-claims` 全绿。
+
 ## 0.12.12 — 2026-12-13（`apply_patch` 的**相对路径**按会话 cwd 解析）
 
 0.12.11 修好参数形状后，绝对路径能留底，但 `*** Update File: tmp/x` 这类相对路径仍然丢：
