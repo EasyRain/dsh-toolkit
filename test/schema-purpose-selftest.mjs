@@ -19,11 +19,6 @@
  * 跑法：`node test/schema-purpose-selftest.mjs`（入口优先取安装副本 —— 那里能解析 @ast-grep/napi）。
  */
 import { homedir } from 'node:os'
-// 工具面要**确定性**：shell 族只在"运行时就绪"时注册，而自测/度量环境没有装运行时。
-// `DSH_TOOLKIT_BASH` 是显式调试覆盖（pickBash 只认它和自装运行时），这里指到一个必然存在的可执行文件，
-// 让 schema 预算与工具面断言度量的是"装了运行时之后"的真实形状。
-process.env.DSH_TOOLKIT_BASH = process.env.DSH_TOOLKIT_BASH ?? process.execPath
-
 import { join } from 'node:path'
 
 let failures = 0
@@ -76,7 +71,6 @@ const PURPOSE = {
     table_diff: { use: [/glossar|locali|词表/i, /hash join/i, /无法比较/i], floor: 480 },
     table_peek: { use: [/parsed|how it was parsed/i, /table_diff/], floor: 158 },
     download: { use: [/downloader/i, /resume/i, /proxy/i], floor: 465 },
-    bash: { use: [/stdout/i, /stderr/i, /timeout/i], floor: 300 },
     file: { use: [/encoding/i, /expectedRevision/i, /atomic/i], floor: 300 },
     toolkit_help: { use: [/gotchas/i, /topics/i, /ast-grep rule guidance/i], floor: 485 },
 }
@@ -120,8 +114,7 @@ console.log('== 5. 新工具必须登记（注册面 ≡ 用途表） ==')
 const regNames = registered.map((t) => t.name).sort()
 const knownNames = Object.keys(PURPOSE).sort()
 const unregistered = regNames.filter((n) => !PURPOSE[n])
-// POSIX 上 bash 让位给宿主（同名不注册），所以它不该被算成幽灵条目
-const phantom = knownNames.filter((n) => !regNames.includes(n) && !(n === 'bash' && process.platform !== 'win32'))
+const phantom = knownNames.filter((n) => !regNames.includes(n))
 ok('注册的每个工具都在 PURPOSE 里', unregistered.length === 0, unregistered.join(', ') || `共 ${regNames.length} 个`)
 ok('PURPOSE 里没有已不存在的工具', phantom.length === 0, phantom.join(', ') || '')
 

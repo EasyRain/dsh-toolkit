@@ -13,7 +13,7 @@
 |---|---|---|---|---|
 | [`lib/search.js`](lib/search.js) | `dsh-ast-grep`（npm） | `0.1.0` | MIT（© 2026 lujunjiehhh）→ [见 §1.1](#11-dsh-ast-grep-libsearchjs) | **有修改**，见下 |
 | [`docs/TOOLKIT.md`](docs/TOOLKIT.md) 的 **`## ast-rules` 一节** | [`ast-grep-mcp`](https://github.com/ast-grep/ast-grep-mcp) 的规则指南 | commit `b69eb5391bd93d46ef3dec07de814c3c39675c8f` | MIT（© 2024 Herrington Darkholme）→ [见 §1.2](#12-ast-grep-mcp-docstoolkitmd-的-ast-rules-一节) | **有修改**，见下 |
-| [`lib/file/*`](lib/file/)、[`lib/shell/bash.js`](lib/shell/bash.js) | [`dsh-ops`](https://github.com/T-Auto/dsh-ops) | `0.4.4`（dist）+ `0.5.0-alpha3`（源码） | MIT（© 2026 T-Auto and the dsh-ops contributors）→ [见 §1.3](#13-dsh-ops--libfile-与-libshellbashjs-的语义与-schema) | **实现重写**，仅复用契约/语义 |
+| [`lib/file/*`](lib/file/) | [`dsh-ops`](https://github.com/T-Auto/dsh-ops) | `0.4.4`（dist）+ `0.5.0-alpha3`（源码） | MIT（© 2026 T-Auto and the dsh-ops contributors）→ [见 §1.3](#13-dsh-ops--libfile-的语义与-schema) | **实现重写**，仅复用契约/语义 |
 
 ### 1.1 `dsh-ast-grep` → `lib/search.js`
 
@@ -73,12 +73,12 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 1.3 `dsh-ops` → `lib/file/*` 与 `lib/shell/bash.js` 的**语义与 schema**
+### 1.3 `dsh-ops` → `lib/file/*` 的**语义与 schema**
 
 - **改了哪些**：`dsh-ops` 的文件工具核心在 **Rust worker**（`native/crates/*`）里，纯 JS 插件无法复用 ⇒ **实现全部重写**；
   复用的只有**工具契约与语义**：`read_files` 的多文件 / 多区间 / 编码探测、`inspect_local_file` 的二进制（hex）处理、
   `write_file` / `edit_file` 的 `expectedRevision` CAS 与原子写、`stat/copy/move/remove` 的参数与失败语义，
-  以及"失败返回可读原因、不抛裸异常"的约定。`bash` 的规格来自 ② 线的移交单，**不是** ops 代码。
+  以及"失败返回可读原因、不抛裸异常"的约定。（早期的 `bash` 族已随 0.13.0 移除，本插件改用宿主自带的 `pwsh`。）
 - **许可全文**：
 
 ```text
@@ -122,7 +122,7 @@ SOFTWARE.
 
 ## 三、本仓库其余部分均为自研
 
-`lib/checkpoint/*`、`lib/session/*`、`lib/tablediff/*`、`lib/ast/*`、`lib/glob.js`、`lib/help/*`、`lib/file/*`、`lib/shell/*`、`lib/deps.js`、`lib/errors.js`、`lib/index.js`、`docs/TOOLKIT.md`（除 `## ast-rules` 一节）、`test/*`。
+`lib/checkpoint/*`、`lib/session/*`、`lib/tablediff/*`、`lib/ast/*`、`lib/glob.js`、`lib/help/*`、`lib/file/*`、`lib/deps.js`、`lib/errors.js`、`lib/index.js`、`docs/TOOLKIT.md`（除 `## ast-rules` 一节）、`test/*`。
 
 ---
 

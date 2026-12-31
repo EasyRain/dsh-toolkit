@@ -54,9 +54,6 @@ const RULES = [
     // 表 diff 族
     { re: /^lib\/tablediff\//, suites: ['tablediff', 'tablediff-fuzz', 'tablediff-lua-module', 'tablediff-perf', 'postures'], why: '表 diff' },
 
-    // bash 执行器（shell 族）
-    { re: /^lib\/shell\//, suites: ['bash', 'bash-install'], why: 'bash 执行器/安装' },
-
     // 文件读写（file 族）
     { re: /^lib\/file\//, suites: ['file-read', 'file-write'], why: '文件读写' },
 

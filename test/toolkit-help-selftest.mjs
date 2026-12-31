@@ -136,7 +136,7 @@ console.log('== 8. 配置与家族开关（profile patch 的 config:）==')
     ok('默认全部家族开启', FAMILIES.every((f) => cfg.families[f] === true), JSON.stringify(cfg.families))
     ok('只认显式 false（写 0/空串不算关）', normalizeConfig({ families: { ast: 0, session: '' } }).families.ast === true)
     ok('关掉一个家族只影响那一个', (() => { const c = normalizeConfig({ families: { ast: false } }); return c.families.ast === false && c.families.table === true })())
-    ok('工具→家族映射覆盖已知工具', ['ast_edit', 'table_diff', 'table_peek', 'session_read', 'checkpoint', 'download', 'bash', 'file', 'toolkit_help'].every((n) => familyOfTool(n) !== 'other'))
+    ok('工具→家族映射覆盖已知工具', ['ast_edit', 'table_diff', 'table_peek', 'session_read', 'checkpoint', 'download', 'file', 'toolkit_help'].every((n) => familyOfTool(n) !== 'other'))
     ok('未知工具归 other（不静默当某族）', familyOfTool('no_such_tool') === 'other')
     const seen = []
     const gate = gateDefineTool((def) => { seen.push(def.name); return def }, normalizeConfig({ families: { ast: false } }))

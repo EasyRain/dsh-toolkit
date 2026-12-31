@@ -4,6 +4,18 @@
 > 本机运维目录下的 `sessions\dsh-plugin\docs\2026-10-10-generic-diff\LOG.md`（不随包发布）。
 > 改动流程：改源码 → 跑 `test/*-selftest.mjs` → **手动同步进 `~\.dsh\profiles\<名>\node_modules\dsh-toolkit`**（profile 的安装副本不会被 `pnpm install file:` 刷新 —— lockfile 条目没变就不动，所以只能手抄或跑 `bin/install-toolkit.mjs`）→ 重启宿主。
 
+## 0.13.0 — 2026-12-31（移除 bash / shell 族：Windows 统一用宿主自带 `pwsh`）
+
+- **删除 shell 族整体**：`lib/shell/*`（bash 执行器、Niubash 运行时/安装器、沙箱闸门、设置页路由）、
+  `shell` 家族开关（配置 schema / 设置页 / 客户端字典）、`/dsh-toolkit/bash/*` 路由、宿主 `pwsh` 隐藏逻辑与相关自测。
+  工具数 **15 → 14**（六族 + 按需帮助）；不再安装/校验/管理 Niubash 运行时，也不再隐藏宿主 `pwsh`。
+- 背景：宿主在 Windows 已自带 `pwsh` 工具（调用系统安装的 PowerShell 7，实测可继承管理员权限），
+  且 PowerShell 7 已没有当年 PS 5.1 的转义问题；临时要用 POSIX 工具可以直接调用系统里的 Git Bash。
+- 旧 profile 里的 `shell: false` 配置键会按未知配置键警告一次并被忽略（建议从 `cordis.patch.yml` 删掉该行）；
+  本地已下载的 Niubash 运行时不再被使用，可手工删除 `%LOCALAPPDATA%\dsh-toolkit\niubash`。
+- 测试：**37 套件 / 1,495 断言**、`check-package` 62/62、`docs-claims` 全绿；schema 基线重冻为
+  **33,766 B（14 工具，−2,805 B）**，常驻合计 **34,415 B**，按需文档 **62,786 B**。
+
 ## 0.12.14 — 2026-12-31（关闭 shell 族时把宿主 pwsh 放回去）
 
 - 修复：`shell` 族关掉后宿主 `pwsh` 仍然被隐藏 —— 隐藏条件看的是"Niubash 运行时存在"，而族关闭时 `bash.apply()` 仍返回 1，

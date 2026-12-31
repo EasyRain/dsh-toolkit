@@ -48,8 +48,8 @@
     {
       "name": "toolkit_help",
       "family": "help",
-      "bytes": 1128,
-      "approximateTokens": 282
+      "bytes": 1112,
+      "approximateTokens": 278
     },
     {
       "name": "session_list",
@@ -74,12 +74,6 @@
       "family": "session",
       "bytes": 721,
       "approximateTokens": 181
-    },
-    {
-      "name": "bash",
-      "family": "shell",
-      "bytes": 2789,
-      "approximateTokens": 698
     },
     {
       "name": "table_diff",
@@ -117,18 +111,13 @@
     },
     "help": {
       "tools": 1,
-      "bytes": 1128,
-      "approximateTokens": 282
+      "bytes": 1112,
+      "approximateTokens": 278
     },
     "session": {
       "tools": 4,
       "bytes": 5368,
       "approximateTokens": 1342
-    },
-    "shell": {
-      "tools": 1,
-      "bytes": 2789,
-      "approximateTokens": 698
     },
     "table": {
       "tools": 2,
@@ -137,15 +126,15 @@
     }
   },
   "total": {
-    "tools": 15,
-    "bytes": 36571,
-    "approximateTokens": 9143
+    "tools": 14,
+    "bytes": 33766,
+    "approximateTokens": 8442
   },
   "resident": {
-    "toolSchemas": 36571,
+    "toolSchemas": 33766,
     "routingSection": 649,
-    "bytes": 37220,
-    "approximateTokens": 9305
+    "bytes": 34415,
+    "approximateTokens": 8604
   },
   "routingSection": {
     "bytes": 649,
@@ -154,6 +143,6 @@
   },
   "onDemand": {
     "path": "docs/TOOLKIT.md",
-    "bytes": 75780
+    "bytes": 62786
   }
 }

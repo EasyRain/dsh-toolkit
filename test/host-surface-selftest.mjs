@@ -9,11 +9,6 @@
  *   - 信标写出的行包含各段 ok
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-// 工具面要**确定性**：shell 族只在"运行时就绪"时注册，而自测/度量环境没有装运行时。
-// `DSH_TOOLKIT_BASH` 是显式调试覆盖（pickBash 只认它和自装运行时），这里指到一个必然存在的可执行文件，
-// 让 schema 预算与工具面断言度量的是"装了运行时之后"的真实形状。
-process.env.DSH_TOOLKIT_BASH = process.env.DSH_TOOLKIT_BASH ?? process.execPath
-
 import { join } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -224,9 +219,8 @@ console.log('== real entry: six sections register through ONE apply() ==')
     const depFree = ['download', 'table_diff', 'table_peek', 'session_list', 'session_read', 'session_diff', 'session_export',
         'checkpoint', 'toolkit_help']
     ok('无外部依赖的各族 + 帮助全部注册（9 个）', depFree.every((n) => names.includes(n)), `${names.length} 个`)
-    // POSIX 上 bash 让位给宿主自带的 bash（同名不注册）⇒ 期望少一个
-    const expectedTools = process.platform === 'win32' ? 15 : 14
-    if (names.length === expectedTools) ok(`安装副本下 ${expectedTools} 个工具全注册（含 AST 族与 file；POSIX 上 bash 让位给宿主）`, ['ast_search', 'ast_edit', 'ast_dump_tree', 'ast_test_rule', 'file', ...(process.platform === 'win32' ? ['bash'] : [])].every((n) => names.includes(n)))
+    const expectedTools = 14
+    if (names.length === expectedTools) ok(`安装副本下 ${expectedTools} 个工具全注册（含 AST 族与 file）`, ['ast_search', 'ast_edit', 'ast_dump_tree', 'ast_test_rule', 'file'].every((n) => names.includes(n)))
     else ok(`源树下 AST 族按设计被隔离（${names.length} 个工具；缺的正是需要 @ast-grep/napi 的那 4 个（+ session 合并后总数更少））`, names.length === 9 && !names.includes('ast_edit'))
     ok('名字无重复', new Set(names).size === names.length)
     ok('每个工具都有 description(>20) 与 parameters/output', got.every((t) => typeof t.description === 'string' && t.description.length > 20 && t.parameters && t.output))
@@ -268,12 +262,12 @@ console.log('== schema 形状契约（宿主 DSL 的硬规则）==')
             else walk(value, `${path}.${key}`)
         }
     }
-    // 用入口注册全部 15 个工具。import() 只认 URL，不能给 Windows 路径。
+    // 用入口注册全部 14 个工具。import() 只认 URL，不能给 Windows 路径。
     // ⚠️（真 Linux 首跑抓到两次）：
     //   ① 原来**只认 profile 安装副本** ⇒ CI/WSL 里没有副本就假红；
     //   ② 改成"源码树优先"后又出问题 —— 源码树的 `lib/index.js` **本身能 import**（功能段是懒加载的），
     //      但缺 `@ast-grep/napi` 时 **AST 族注册不上**（只剩 9 个）⇒ 覆盖面静默缩水。
-    //   ⇒ 正确做法：**两边都试，取注册出工具最多的那个**（本机 = 副本 15 个，CI = 源树 14 个）。
+    //   ⇒ 正确做法：**两边都试，取注册出工具最多的那个**（本机 = 副本 14 个，CI = 源树缺 AST 那 4 个）。
     const entryCandidates = [
         [pathToFileURL(join(here, '..', 'lib', 'index.js')).href, '源树'],
         [pathToFileURL(join(homedir(), '.dsh/profiles/desktop/node_modules/dsh-toolkit/lib/index.js')).href, '安装副本'],
@@ -294,11 +288,11 @@ console.log('== schema 形状契约（宿主 DSL 的硬规则）==')
             }
             await mod.apply(ctxTry, {})
             if (got.length > tools.length) { tools = got; entryFrom = label }
-            if (tools.length === (process.platform === 'win32' ? 15 : 14)) break
+            if (tools.length === 14) break
         }
         catch { /* 试下一个 */ }
     }
-    const requiredTools = process.platform === 'win32' ? 15 : 14
+    const requiredTools = 14
     ok(`入口注册出 ${requiredTools} 个工具（形状契约的覆盖面）`, tools.length === requiredTools, `来源=${entryFrom} n=${tools.length}`)
     for (const t of tools) {
         walk(t.parameters ?? {}, `${t.name}.parameters`)

@@ -16,11 +16,6 @@
  * 零依赖：只做文本与注册表核对，不需要 @ast-grep/napi。
  */
 import { readdirSync, readFileSync } from 'node:fs'
-// 工具面要**确定性**：shell 族只在"运行时就绪"时注册，而自测/度量环境没有装运行时。
-// `DSH_TOOLKIT_BASH` 是显式调试覆盖（pickBash 只认它和自装运行时），这里指到一个必然存在的可执行文件，
-// 让 schema 预算与工具面断言度量的是"装了运行时之后"的真实形状。
-process.env.DSH_TOOLKIT_BASH = process.env.DSH_TOOLKIT_BASH ?? process.execPath
-
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { pathToFileURL } from 'node:url'
@@ -75,7 +70,7 @@ if (registered.length === 0) {
     ok('文档提到的工具都真实存在', phantom.length === 0, phantom.join(',') || `${docTools.length} 个都认`)
     const undocumented = registered.filter((t) => !DOC.includes(t))
     ok('注册的工具都在文档里出现过', undocumented.length === 0, undocumented.join(',') || `${registered.length} 个都有`)
-    ok('文档说"七族 15 个工具"，实际也是 15（收敛：checkpoint 7→1、download 3→1、帮助 2→1、session 成对 6→4；bash/file 是内核 0.2.2 后的新增）', /七族 15 个工具/.test(DOC) && registered.length === 15, `实际 ${registered.length}`)
+    ok('文档说"六族 14 个工具"，实际也是 14（已移除 bash/shell 族）', /六族 14 个工具/.test(DOC) && registered.length === 14, `实际 ${registered.length}`)
     // 按"族"显式列名（AST 族里 ast_dump_tree / ast_test_rule 没有 ast_ 前缀，不能按前缀数）
     const families = {
         ast: ['ast_search', 'ast_dump_tree', 'ast_test_rule', 'ast_edit'],
@@ -83,10 +78,9 @@ if (registered.length === 0) {
         checkpoint: ['checkpoint'],   // 工具面收敛：7 个动词合并成 action 驱动的一个工具
         table: ['table_diff', 'table_peek'],
         download: ['download'],       // 同上：3 -> 1
-        shell: ['bash'],              // 内核 0.2.2 移除 ops_bash 后的自建执行器
         file: ['file'],               // 文件读写（编码探测 + revision CAS）
     }
-    const familyClaim = { ast: 'AST（4）', session: '会话日志（4）', checkpoint: 'checkpoint（1）', table: '表 diff（2）', download: '下载（1）', shell: 'Bash（1）', file: 'File（1）' }
+    const familyClaim = { ast: 'AST（4）', session: '会话日志（4）', checkpoint: 'checkpoint（1）', table: '表 diff（2）', download: '下载（1）', file: 'File（1）' }
     for (const [fam, names] of Object.entries(families)) {
         const actual = names.filter((n) => registered.includes(n)).length
         ok(`${fam} 族：列名 ${names.length} 个、实注册 ${actual} 个`, actual === names.length, actual === names.length ? '' : registered.join(','))

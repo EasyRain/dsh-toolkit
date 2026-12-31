@@ -12,13 +12,16 @@
 - **常驻总量 = 工具 schema + 注入的 prompt 路由段**（由 `lib/routing.js` 生成）：
   | 组成 | 字节 | 说明 |
   |---|---:|---|
-  | 工具 schema（15 件） | **36,571 B** | 家族小计见 `docs/schema-baseline.json` 的 `families` |
+  | 工具 schema（14 件） | **33,766 B** | 家族小计见 `docs/schema-baseline.json` 的 `families` |
   | prompt 路由段（`routingSection`） | **649 B**（6 行） | 只广告**实际挂载**的工具；一个都没挂载 ⇒ 整段消失 |
-  | **常驻合计** | **37,220 B ≈9,000 tok** | 报告里的 `resident` 字段 |
+  | **常驻合计** | **34,415 B ≈8,604 tok** | 报告里的 `resident` 字段 |
   **基线重冻说明**（每一次重冻都按"确实决定接受这次变化"来做，原因写在这里；此后继续按 总 +5% / 单件 +10% 的闸门压）：
   - **新增 `bash`（内核 0.2.2 移除 `ops_bash` 后的自建替代）**：工具 schema 28,732 → **29,783 B（+3.66%）**，
     新增 `shell` 族 **1,043 B**（261 tok）；其余单件零变化（`help` 的 1,098 → 1,106 是上一次测量后的口径微差，随本次一并对齐）。
     这是一次**有意为之的能力新增**：用 1 KB 常驻换掉 dsh-ops 的 392 MB 依赖；而且族默认关闭 ⇒ 不用 bash 的会话一分不付。
+  - **移除 `bash` / `shell` 族（0.13.0）**：改用宿主自带的 `pwsh` 工具，删掉 `lib/shell/*`、Niubash 运行时、
+    安装路由与设置页对应 UI —— 工具 schema 36,571 → **33,766 B（−2,805 B）**，工具数 15 → **14**；`toolkit_help` 1112 B、
+    按需文档 75,780 → **62,786 B**。
   - **新增 `file`（同一迁移的第二步，8 个动作合成一个工具）**：工具 schema 29,783 → **32,987 B（+10.8%）**，
     新增 `file` 族 **3,182 B**（796 tok）。这是**单件最大的一次新增**，但换来：编码探测（GB18030）、多文件/多区间、
     二进制 hex、revision CAS + 原子写、copy/move/remove/mkdir —— 若照 ops 拆成 8 个工具，实测同等参数面会更贵；
@@ -83,15 +86,15 @@
   这不是"漏算"，是**故意选的口径**：输出 schema 是"结果长什么样"的约定，不随会话重复支付——
   要抓膨胀就抓这三样，它们才是每轮都付的部分。- **近似 token**：`ceil(bytes / 4)` —— **只当参考**：中文 3 字节/字符，而一个中文字通常约 1 token
   ⇒ 对中文内容这个近似是**高估**。要引用"多少 token"，请说明用的是哪个口径：
-  | 口径 | 15 工具 | 说明 |
+  | 口径 | 14 工具 | 说明 |
   |---|---:|---|
-  | 紧凑字节 | **36,571 B** | 本文件/`docs/schema-baseline.json` 的口径 |
-  | `bytes / 4` | ≈8,838 tok | 对中文高估 |
+  | 紧凑字节 | **33,766 B** | 本文件/`docs/schema-baseline.json` 的口径 |
+  | `bytes / 4` | ≈8,442 tok | 对中文高估 |
   | 真 tokenizer | **6,921 tok**（上次会话族扩展时的实测；DeepSeek 官方 `tokenizer.json`，换分词器会不同） | 口径可替换：作者本机用维护者工作区的 `schema-cost.mjs`。**注意**：那个脚本原先硬列 6 个模块、**漏了 `download` 一族**（口径少一个工具、4,531 tok 是那时的数），现在改成从**插件入口的注册面**取。**趋势**：6,583 → 瘦身后 6,429 → 加 `text_mode` 6,475 → 加 `diff` 动作 6,515 → 改名并把 diff 挪到 `ast_search` **6,552** → 会话族扩展（scope/where/fields）**6,921** → 加 bash（本次未重测真分词器，按字节增量估 ≈+261 tok） |
-- **按需成本另计**：`docs/TOOLKIT.md` **75,780 B**（基线口径；最近一次实测同值 —— 改一次文档就会变，`docs/schema-current.json` 的 `onDemand.bytes` 是最近一次实测）—— 只有某会话真的请教（`toolkit_help`）才付这份钱。
+- **按需成本另计**：`docs/TOOLKIT.md` **62,786 B**（基线口径；最近一次实测同值 —— 改一次文档就会变，`docs/schema-current.json` 的 `onDemand.bytes` 是最近一次实测）—— 只有某会话真的请教（`toolkit_help`）才付这份钱。
   **要写小抄、长例子、踩坑清单，请放这里，不要塞进 schema。**
 - **组件/家族小计**：`ast` 8,822 B、`table` 6,252 B、`session` 5,368 B、`download` 3,762 B、`checkpoint` 3,721 B、
-  `file` 4,729 B、`shell` 2,789 B、`help` 1,128 B（同 `docs/schema-baseline.json`）。最重单件现在是 `table_diff` 4,584 B（其后 `ast_edit` 4,485 B）。
+  `file` 4,729 B、`help` 1,112 B（同 `docs/schema-baseline.json`）。最重单件现在是 `ast_edit` 4,776 B（其后 `file` 4,729 B、`table_diff` 4,584 B）。
 
 ## 怎么用
 

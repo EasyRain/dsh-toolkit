@@ -6,8 +6,8 @@
     {
       "name": "ast_edit",
       "family": "ast",
-      "bytes": 4485,
-      "approximateTokens": 1122
+      "bytes": 4776,
+      "approximateTokens": 1194
     },
     {
       "name": "ast_search",
@@ -40,10 +40,16 @@
       "approximateTokens": 941
     },
     {
+      "name": "file",
+      "family": "file",
+      "bytes": 4729,
+      "approximateTokens": 1183
+    },
+    {
       "name": "toolkit_help",
       "family": "help",
-      "bytes": 1098,
-      "approximateTokens": 275
+      "bytes": 1112,
+      "approximateTokens": 278
     },
     {
       "name": "session_list",
@@ -85,8 +91,8 @@
   "families": {
     "ast": {
       "tools": 4,
-      "bytes": 8531,
-      "approximateTokens": 2133
+      "bytes": 8822,
+      "approximateTokens": 2206
     },
     "checkpoint": {
       "tools": 1,
@@ -98,10 +104,15 @@
       "bytes": 3762,
       "approximateTokens": 941
     },
+    "file": {
+      "tools": 1,
+      "bytes": 4729,
+      "approximateTokens": 1183
+    },
     "help": {
       "tools": 1,
-      "bytes": 1098,
-      "approximateTokens": 275
+      "bytes": 1112,
+      "approximateTokens": 278
     },
     "session": {
       "tools": 4,
@@ -115,15 +126,15 @@
     }
   },
   "total": {
-    "tools": 13,
-    "bytes": 28732,
-    "approximateTokens": 7183
+    "tools": 14,
+    "bytes": 33766,
+    "approximateTokens": 8442
   },
   "resident": {
-    "toolSchemas": 28732,
+    "toolSchemas": 33766,
     "routingSection": 649,
-    "bytes": 29381,
-    "approximateTokens": 7346
+    "bytes": 34415,
+    "approximateTokens": 8604
   },
   "routingSection": {
     "bytes": 649,
@@ -132,6 +143,6 @@
   },
   "onDemand": {
     "path": "docs/TOOLKIT.md",
-    "bytes": 53133
+    "bytes": 62786
   }
 }

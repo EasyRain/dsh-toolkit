@@ -5,7 +5,7 @@
 
 ## overview
 
-七族 15 个工具，选哪个：
+六族 14 个工具，选哪个：
 
 | 你的问题 | 用 |
 |---|---|
@@ -14,41 +14,11 @@
 | "以前那次会话里怎么定的 / 两个会话差在哪" | `session_read`（给 `pattern`）/ `session_diff` |
 | "两张表/两个包/两份导出有什么不同"（词表、语术、配置、CSV/SQLite） | `table_diff`（先 `table_peek` 看它被读成了什么） |
 | "改动前先存一份、改坏了要回滚" | `checkpoint action:"create"` → `checkpoint action:"diff"` → `checkpoint action:"restore"` |
-| "要跑 POSIX 管道 / 引号老被 PowerShell 吃掉" | `bash`（自装的 bash 运行时；非交互、超时杀整棵进程树） |
 | "文件可能是 GBK/GB18030、要一次读多段、要 CAS 写入" | `file`（read / write / edit / copy / move / remove / mkdir / stat） |
 
 通用原则：**先用只读工具看清楚，再动写工具**；写工具一律先预览。
 
-## shell
-
-`bash` —— 用**本插件自己安装的 bash 运行时（Windows 上是 Niubash）**跑一行 POSIX 命令，拿回退出码、stdout、stderr（分开）。这是内核 0.2.2 移除 `ops_bash` 之后的替代：**不依赖 dsh-ops**；运行时是**可选安装项**（设置页一键下载，约 33 MB），不随插件包分发。
-
-- **什么时候用它**：文本管道（`grep`/`sed`/`awk`/`sort`/`uniq`/`tr`）、通配、以及**引号会被 PowerShell 弄坏**的命令行。
-  注册表/服务/ACL/计划任务/WMI ⇒ 走 `powershell.exe -NoProfile -Command "..."`（Windows 上宿主 `pwsh` 工具已被本族隐藏），别在 bash 里绕。
-- **平台**：只在 **Windows** 启用。POSIX 上宿主自带 `bash`，本插件**整个 shell 族不可用**：`familyEnabled('shell')` 直接返回 false（不是注册后再让位），设置页该开关禁用并显示「宿主接管」；`apply()` 在非 win32 返回 0。也因此宿主 UI 会按内置映射把本工具显示成「运行命令」，而不是像 `ops_bash` 那样的通用「调用工具」。
-- **引号语义是 POSIX 的**（argv 直传 `bash -c`，不经 Windows 命令行二次解析）：双引号里的 `\"` 是**转义引号**，
-  所以"路径以 `\` 结尾 + 紧跟 `"`"（如 `"…\All the Mods 10\"*.jar"`）会吞掉收尾引号、报
-  `unexpected EOF while looking for matching` —— 这是 **bash 的行为，不是工具的转义 bug**。
-  回执里遇到这个错误会加一行 `[hint: …]` 给出改法：`"…\10"/*.jar` 或整段用单引号（单引号里 `\` 是字面量）；
-  能读文件就别拼 shell 引号（`file read` / `ast_search`）。
-- **非交互**：stdin 关闭，`read`/`sudo`/`ssh` 这类提示会挂到超时（默认 60 s，最大 600 s）。超时**杀整棵进程树**：先杀 MSYS 进程组（`kill -9 -<pgid>`），再用 `taskkill /T /F` 兜底 —— 只 `child.kill()` 会留孙进程；而 MSYS `fork` 出来的子进程连 `taskkill /T` 都抓不到（它的 Windows PPID 指向已退出的辅助进程），所以必须两路一起。
-- **环境净化（照 ops）**：给子进程固定 `NO_COLOR=1`、`TERM=dumb`、`PAGER=cat`、`GIT_PAGER=cat`、`LC_MESSAGES=C`、`LC_ALL=C.UTF-8` —— 没有 ANSI 序列、不会被 `less` 挂住、错误消息保持英文可解析；`C.UTF-8` 同时保证 `wc -m` 按**字符**而不是字节数中文。
-- **超时 = 中途晋升**（照 ops 的 `promoted`）：前台命令到 `timeoutMs` 仍在跑时**不杀**，转成宿主后台任务，回执 `kind=promoted` + `jobId` + 已产生的部分输出；之后用 `job_output` 读、`job_kill` 停。没有 `jobs` 服务时才退回「杀整棵树 + `timedOut`」。
-- **`timeoutMs` 是"这次调用愿意阻塞多久"，默认 60 秒**（`DEFAULTS.promoteAfterMs`，`DSH_TOOLKIT_PROMOTE_AFTER_MS` 可改）。
-  语义上区分三种意图：①**前台阻塞**（默认）——结果内联返回；②**以为很快、实际很久**——到 60 秒仍没跑完就转后台，
-  回执给 `jobId`，之后用 `job_output { wait:true }` 取或 `job_kill` 停；③**一开始就不需要结果**（dev server、守护进程）——
-  直接 `run_in_background`。**故意要等一条已知长命令时把 `timeoutMs` 调大**（如 600000），比"先转后台再取"少一次往返。
-  注意前台调用是**阻塞**的，中途想"手动晋升"没有意义：要么带大 `timeoutMs` 阻塞到底，要么一开始就用后台。
-- **执行层（宿主托管）**：spawn/终止升级（PGID + taskkill）/输出预算/spill/管道生命周期全部交给 `ctx.subprocess.spawn`，本工具只负责"选 bash、组织 argv、渲染"；宿主服务缺失时明确报 `EXECUTOR_UNAVAILABLE`，不再有自建 spawn 后备。自测用同契约的本地替身（`test/support/local-subprocess.mjs`）。
-- **退出码与信号**：回执给命令的**真实退出码**（0/1/2/127/128…）；Windows 上被信号杀掉的进程会以 `signal<<8` 形式返回（SIGTERM=3840、SIGKILL=2304 等），这里还原成 `signal=SIGTERM` 并显示 `[killed by signal: SIGTERM]`，同时保留 `rawExitCode`。
-- **后台参数对齐宿主**：`run_in_background`（宿主同名，UI 据此显示后台卡片）；`background` 保留为**别名**。后台运行**不设执行超时**（除非显式给 `timeoutMs`），避免长任务被默认 60 s 杀掉。
-- **terminal 卡片契约**（宿主客户端按原始事件解析）：`description` **必填**（缺了会被当成 persistent shell，卡片消失）；回执**最后一行**固定 `[exit code: N]` 或 `[killed by signal: X]` —— 客户端据此剥离状态头并显示退出码，否则永远显示 0。
-- **逐次升级**（照 ops）：`sandbox_permissions`（`workspace-write`/`danger-full-access`）+ `justification`；只有比当前策略更宽才需要审批，走宿主 `approval.request`，**批准前绝不执行**，批准后复核策略没变（`AUTHORITY_CHANGED` 则作废）；失败码 `APPROVAL_INVALID`/`APPROVAL_UNAVAILABLE`/`APPROVAL_<OUTCOME>`。审批服务不可用时**不降级放行**。
-- **生命周期收尾**：会话/agent 销毁（`session/disposed`/`agent/disposed`）时把还活着的任务 kill 掉 —— promoted 的后台命令不会在会话结束后残留。
-- **可取消**（重要）：前台/后台命令**都会先登记成宿主 job**（后台任务列表里能看到，可以只停这一条而不结束会话）；正常结束自动移除，到点未完成则留在列表里（promoted）。宿主的 `exec.signal`（点「停止」/结束会话）会走两路杀进程树 + **主动关管道**（防止凭据管理器/ssh 搵着写端让 `close` 不触发），回执带 `[aborted]` + `failure: CANCELLED`。git 这类可能等凭据的命令固定 `GIT_TERMINAL_PROMPT=0`、`GCM_INTERACTIVE=never`：需要凭据时**直接失败**，不会弹窗/挂住。
-- **落盘上限**：spill 预算（默认 **64 MB**，可用 `maxSpillBytes` 调低）随 spawn 一起交给宿主；溢出时宿主标记 lossy，回执带 `truncated` 与 `spillPath`。
-
-### 批量改写的边界
+## 批量改写的边界
 
 - **`ast_edit` 文件预算 200 / `file replace` 单次 1000 个文件**。采集阶段会**按扩展名跳过已知二进制**
   （`.class/.jar/.png/.zip/.exe/...`），**不占文件预算**，跳过的数量会写进回执；显式把某个文件写进 `paths` 时不会被过滤。
@@ -61,35 +31,10 @@
   这是替你改掉没逐条指定的写法，改名场景通常正是要全改，只想改一种就别开。
 - **残留行号**取自**改写后**文本（那才是真残留）；若残留位于被跳过的文件（如 UTF-16），只报数量并说明原因。
 - **编码**：`file replace` 支持 UTF-8/UTF-16/GB18030 等；`ast_edit` 只写回 UTF-8，其它编码会**明确报编码并跳过**。
-- **失败契约**（照 ops）：失败信息写进**首行**（与 `ok=` / `exitCode=` / `timedOut=` 同一行）：
-  `failure=CODE  effects=none|unknown  retry=…  nextAction=…`；常见 CODE：`EXECUTOR_UNAVAILABLE` / `SANDBOX_UNAVAILABLE` / `SANDBOX_DENIED` / `TIMEOUT` / `EXIT_NONZERO` / `CANCELLED` / `SPAWN_FAILED`。
-  这些字段**只在有可执行下一步（nextAction）时才出现**：`EXIT_NONZERO` / `KILLED_BY_SIGNAL` / `CANCELLED` 不加，
-  它们的结局已由末行（`[exit code: N]` / `[killed by signal: X]`）与 `ok=` / `[aborted]` 表达。
-- **退出码只在末行出现一次**：`[exit code: N]` / `[killed by signal: X]` 是宿主 `parseExitStatus()` 的解析契约
-  （它把这行剥掉并显示在 terminal 卡片上；缺了就当 0=成功），所以首行不再重复 `exitCode=` / `signal=`。
-  这样一条回执始终只有"首行元数据 + 正文（stdout/stderr）"两段，不会前面挂一串、后面再挂一串。
-- **输出**：默认上限 2 MB，超出置 `truncated:true`，并把**完整输出落盘**（回执给 `spillPath`，用 `file read` 分段看）；stdout/stderr 原样回显，不做转义，`ok` 只在退出码 0 且未超时时为真。**首行不带 bash 路径**（运行时已固定，只在 `includeDiagnostics` 的 `diagnostics: bash=…` 里给）；**空输出不占行**（哪一路没内容就不打那一段，也不再写 `(empty)`）；末行固定是 `[exit code: N]` 或 `[killed by signal: X]`（宿主 terminal 卡片靠它解析）。
-- **参数面（与 ops_bash 对齐）**：`command` / `script_path`（跑现成 `.sh`，与 `command` 二选一）/ `description` / `cwd` / `workdir`（`cwd` 的别名，同时给时 `cwd` 优先）/ `timeoutMs` / `graceMs`（先温和终止，等这么久再强杀整棵树，默认 250 ms）/ `includeDiagnostics`。
-- **后台任务**：`background:true` ⇒ 交给宿主 `jobs` 服务（`kind:'bash'`、`label`、`owner`、stdout/stderr 读取器），立刻回 `jobId`；之后用宿主的 `job_output` 读输出、`job_kill` 停。宿主没有 `jobs` 服务时**明确报错**（`ok=false`），不静默降级成前台。
-- **沙箱**：会话策略不是 `danger-full-access` 时，整条 argv 会先过 `sandbox.confine(argv, policy, signal)`，用**它的** argv 起进程。**正常执行不再回显模式**（受限/非受限已是同一套行为）；只有真的被拒（`[sandbox: file access denied under <mode> mode]`）或运行器坏掉时才提示。
-  **拿不到 `sandboxPolicy`/`sandbox.confine` 或 confinement 结果无效 ⇒ 直接拒绝执行（`SANDBOX_UNAVAILABLE`，命令根本没跑）**，绝不"先放过去再说"。`danger-full-access` 下不包装（与宿主同权限）。
-  **Windows + 受限模式**：系统 Git Bash 起不来（MSYS 建信号管道被沙箱拒绝，`0xC0000142`）⇒ 需要一个**能在沙箱里跑的运行时**，再走 `sandbox.confine`。
-  **只认我们自己的 Niubash**（`%LOCALAPPDATA%\dsh-toolkit\niubash\1.5.0`，或离线包自带的 `runtime/niubash/<版本>`）：设置页「Bash 执行器」下有两个安装按钮 ——「从国内加速安装」（GitHub 反代 `ghfast.top`，失败自动试 `gh-proxy.com`）与「从 GitHub 安装」（`/dsh-toolkit/bash/runtime/install`，约 33 MB）；归档 sha256 钉死，反代改一个字节就拒绝安装；
-  归档 sha256 钉死，解包自带 tar.gz 读取（只写普通文件/目录/硬链接，拒绝绝对路径 / `..` / 符号链接），装完把 exe 的 size+mtime+sha256 记进标记，之后不再重复哈希 33 MB。
-  **没装就不启用**（`EXECUTOR_UNAVAILABLE`，提示去下载），不回落系统 bash、也不借 dsh-ops —— 否则不同机器的行为不一致。
-  **族按运行时刻关闭**：`apply()` 拿不到运行时 ⇒ 一个工具都不注册（等价于族被关）；设置页装完后安装器会回调立即挂载，**不用重启宿主**。设置页里运行时未安装时开关显示为「关且禁用」。
-- **与 dsh-ops 的关系**：**完全独立** —— 运行时是我们自己安装/发布的 Niubash，不借 dsh-ops、也不使用它的 `ops_bash`。两个插件都启用时别同时开 shell 族（功能重叠）。
-- **与 `ops_bash` 的差异**：**没有 persistent/PTY 会话**（交互式 `top`、进度条这类不该由本工具承担），也**不做 workspace 预处理**（ACL/临时目录归宿主）；其余能力已对齐：`sandbox_permissions` 逐次升级审批、超时晋升为后台（`promoted`）、前台任务登记为宿主 job、`failure{code,effectState,retry,nextAction}`、会话销毁时收尾活任务、terminal 卡片契约（真实退出码/信号名）。
-- **选哪个 shell**：`pickBash()` **只认我们自己的 Niubash** —— 包内 `runtime/niubash/<版本>`（离线包）→ 用户级缓存（`%LOCALAPPDATA%\dsh-toolkit\niubash\<版本>`，设置页安装）；`DSH_TOOLKIT_BASH` 是**显式调试覆盖**（不是自动探测）。**系统 Git Bash 不参与选择**（`findBash()` 仅用于诊断展示），所以装了运行时前后行为一致，两种模式也用同一个 shell。`DSH_TOOLKIT_BASH_BACKEND` 已移除。
-- **找不到 bash** ⇒ 明确报错并提示装 Git for Windows（或装受限运行时）；**绝不**自动下载。
-- **没装 bash 时**：设置 → 工具集里「Bash 执行器」那行会给两个按钮 —— **从国内镜像安装**（npmmirror，直连，实测 60 MB / 2.7 s）、**从 GitHub 安装**（需要你自己能连 GitHub）。装的是**用户级 PortableGit**（`%LOCALAPPDATA%\dsh-toolkit\git`）：不需要管理员、不改系统 Git、装完删掉 60 MB 安装包；**没装好之前这个开关是禁用的**（工具仍注册，调用会返回明确错误，而不是静默失败）。
-- **隐藏宿主 pwsh**（照 ops 的 "shell replacement"）：Windows 上开启本族、且 `findBash()` 找到 bash 时，按会话 `tools.restrict({ deny: ['pwsh','pwsh_persistent'] })` 把宿主自带的 PowerShell 工具藏起来 —— 只隐藏不卸载，会话销毁/插件卸载自动还原；**bash 不可用时不隐藏**（否则会话没有任何 shell）。POSIX 本来就只有 bash，不动。
-- **已知限制**：无 PTY（`top`、进度条会乱）；Git 安装目录就是 MSYS 的 `/`（所以在 `C:\Program Files\Git` 里 `pwd` 输出 `/` 是**正确**的）；传给 Windows exe 的 `/xxx` 会被 MSYS 转换，必要时设 `MSYS_NO_PATHCONV=1`。
-- **长脚本别硬塞进 `command`**：先用 `write` 落成 `.sh`，再 `bash path/to/script.sh` —— 少一层引号解析，中文/反斜杠/heredoc 都更稳。
 
 ## 沙箱与写操作（跨族）
 
-`bash` 会把整条 argv 过 `sandbox.confine`；其它族的写操作是插件自己 `node:fs`，宿主围栏管不到，所以用 `lib/guard.js` 补齐：
+各族的写操作是插件自己 `node:fs`，宿主围栏管不到，所以用 `lib/guard.js` 补齐：
 
 - 规则与宿主 `writableRoots(policy)` 同口径：`read-only` 拒一切写；`workspace-write` 只允许 `workspaceRoot`、`additionalWritableRoots`、`/tmp`、`os.tmpdir()` 之内；`danger-full-access` 不拦；**拿不到策略服务则放行**（由宿主兜底）。
 - 覆盖：`file`（write/edit/copy/move/remove/mkdir，以及 `replace` 真正落盘时按**收集到的具体文件**判，所以 glob 也绕不过去）、`ast_edit`（apply 落盘前；预览不受限）、`checkpoint` 的 `restore` 动作（显式 `cwd` 在碰快照**之前**就拦）、`download`（start 的 `to`）。
@@ -373,11 +318,11 @@ table_diff a=<术语表> b=<loc 表> mapA=<映射 csv/properties>
 > 所以看到"桌面 2.x"**不要**去放宽区间 —— 曾一度改成 `<3.0.0-0`，那是拿桌面号比错了对象，已改回。
 > 判据：`dsh --version`（= 内核版本）+ 插件管理器的 `incompatible with dsh <版本>` 日志。
 
-- **族开关（默认全关）**：七族**默认全部关闭**，装完到「设置 → 工具集」按需开启（开关**即时生效**、不用重启；`toolkit_help` 常开且不可关）。**当前哪些族启用、怎么开**：问 `toolkit_help {topic:"families"}` —— 那段文案由代码生成、始终与实现一致，所以这里只指路、不复制一份（避免两处说法漂移）。
+- **族开关（默认全关）**：六族**默认全部关闭**，装完到「设置 → 工具集」按需开启（开关**即时生效**、不用重启；`toolkit_help` 常开且不可关）。**当前哪些族启用、怎么开**：问 `toolkit_help {topic:"families"}` —— 那段文案由代码生成、始终与实现一致，所以这里只指路、不复制一份（避免两处说法漂移）。
 - **已实测的线**：`0.2.0-rc.2` / `0.2.1-rc.2` / `0.2.1-rc.4`（NEXT 2.0.21 内核）/ `0.2.2-rc.1`（NEXT 2.0.22）/ `0.2.2-rc.5`（NEXT 2.0.24）/ `0.2.3-alpha.4`（NEXT 2.0.26）/ `0.3.0-rc.1`（官方 0.3.0-rc.1）/ `0.3.0-rc.2` / `0.3.0-rc.3` / `0.3.0-rc.4` / `0.3.0-rc.5` / **`0.4.0-rc.1`（官方 0.4.0-rc.1）**上均通过闸门，且**运行时**都验过（0.2.1：七段 `apply ok`、
   五族工具实测可用、设置开关 `applies:"live"`、checkpoint 的 `fs/write-intent`/`fs/edit-intent` 留底照常触发；0.2.2：七段 `apply ok`、六族工具逐一实调、31 套件全绿）。
   **预发布版的激活闸门是实测出来的**：`<0.3.0-0` 把 0.3.0-rc.1 挡在门外、`<0.4.0-0` 把 0.4.0-rc.1 挡在门外（预发布标识 `rc` > `0`），插件管理器报 `incompatible-version`、工具一个都没注册；放宽到下一大版本后恢复（0.3.0-rc.1 用 `<0.4.0-0`，0.4.0-rc.1 用 `<0.5.0-0`）。
-  **0.4.0-rc.1 实测**：放宽区间后 15 工具全部注册，`bash`（前台/后台 job）、`file`、`session_list`/`session_read`、`ast_search`/`ast_edit`、`table_peek`、`checkpoint`（journal 的 `apply_patch` 留底）、`toolkit_help`、`settings.form`、`/checkpoint`+`/rewind` 均正常。
+  **0.4.0-rc.1 实测**：放宽区间后 14 工具全部注册，`file`、`session_list`/`session_read`、`ast_search`/`ast_edit`、`table_peek`、`checkpoint`（journal 的 `apply_patch` 留底）、`toolkit_help`、`settings.form`、`/checkpoint`+`/rewind` 均正常。
   0.2.1 的破坏性变更（移除 `./invariant` 导出与 `@deepseek-ai/dsh-invariants`、输入区统计行拆成 `activity`/`usage`、
   工具展示去掉 `both`、子路径插件不再读独立 `package.json`）**本插件一条都没用到**；0.2.2 移除整组 `ops_bash`/`ops_read`/`ops_write`/`ops_grep`/`ops_glob`/`ops_discover_tools`
   **同样一条都没用到**（受影响的是 `dsh-ops`，与本插件无关）。

@@ -12,11 +12,6 @@
  * 源码树里 AST 族会按设计被隔离掉）。
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-// 工具面要**确定性**：shell 族只在"运行时就绪"时注册，而自测/度量环境没有装运行时。
-// `DSH_TOOLKIT_BASH` 是显式调试覆盖（pickBash 只认它和自装运行时），这里指到一个必然存在的可执行文件，
-// 让 schema 预算与工具面断言度量的是"装了运行时之后"的真实形状。
-process.env.DSH_TOOLKIT_BASH = process.env.DSH_TOOLKIT_BASH ?? process.execPath
-
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -54,8 +49,8 @@ const ctx = {
     inject: (_deps, cb) => { try { cb(ctx) } catch { /* 可选服务 */ } },
 }
 await entry.apply(ctx, {})
-const expectedRegistered = process.platform === 'win32' ? 15 : 14
-ok(`注册出 ${expectedRegistered} 个工具（POSIX 上 bash 让位给宿主；checkpoint 7→1、download 3→1、帮助 2→1、session 成对 6→4）`, registered.length === expectedRegistered, `${registered.length} 个`)
+const expectedRegistered = 14
+ok(`注册出 ${expectedRegistered} 个工具（checkpoint 7→1、download 3→1、帮助 2→1、session 成对 6→4）`, registered.length === expectedRegistered, `${registered.length} 个`)
 
 // --- ⓪ 严格 provider 契约：任何层级的 required 都必须是数组 -----------------
 /** 递归找布尔/字符串的 required（严格 provider 会回 `true is not of type "array"`）。 */
@@ -161,7 +156,6 @@ ok('每个工具都声明了 output.render', noRender.length === 0, noRender.joi
 // **新加参数不会让它红** ⇒ 文档↔实现会悄悄漂移。这里把 13 个工具的参数集**逐字钉住**：
 // 谁加了/删了参数而没同步这份清单，这里就红（加参数时顺手更新本表即可）。
 const EXPECTED_PARAMS = {
-    bash: ['command', 'script_path', 'description', 'cwd', 'workdir', 'timeoutMs', 'graceMs', 'includeDiagnostics', 'background', 'run_in_background', 'sandbox_permissions', 'justification'],
     file: ['action', 'path', 'paths', 'ranges', 'encoding', 'maxBytes', 'content', 'bom', 'offset', 'limit', 'context', 'edits', 'pattern', 'replacement', 'dryRun', 'expectedRevision', 'to', 'overwrite', 'recursive', 'confirm', 'createParents'],
     ast_dump_tree: ['code', 'language', 'format', 'max_nodes', 'max_depth'],
     ast_test_rule: ['code', 'yaml'],
