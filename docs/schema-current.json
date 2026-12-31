@@ -132,17 +132,17 @@
   },
   "resident": {
     "toolSchemas": 33144,
-    "routingSection": 755,
-    "bytes": 33899,
-    "approximateTokens": 8475
+    "routingSection": 869,
+    "bytes": 34013,
+    "approximateTokens": 8504
   },
   "routingSection": {
-    "bytes": 755,
-    "approximateTokens": 189,
-    "lines": 6
+    "bytes": 869,
+    "approximateTokens": 218,
+    "lines": 7
   },
   "onDemand": {
     "path": "docs/TOOLKIT.md",
-    "bytes": 73353
+    "bytes": 73848
   }
 }

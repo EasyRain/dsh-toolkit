@@ -18,6 +18,29 @@ ok('has no parameters (empty field map, not raw JSON Schema)', tool.parameters &
 ok('schema stays small (resident cost)', JSON.stringify(tool).length < 1400, `${JSON.stringify(tool).length} chars`)
 ok('output is a string schema with a renderer', tool.output?.schema?.type === 'string' && typeof tool.output.render === 'function' && tool.output.render([], 'x')[0].text === 'x')
 
+console.log('== 1b. /toolkit-check command registration ==')
+{
+    const commands = []
+    apply({
+        tools: { register: () => {} },
+        commands: { register: (def) => { commands.push(def); return () => {} } },
+    }, (def) => def)
+    ok('registers /toolkit-check command', commands.some((c) => c.name === 'toolkit-check'))
+    const report = await commands[0].handler({})
+    ok('command returns the plugin status report', typeof report === 'string' && report.startsWith('# dsh-toolkit status') && report.includes('Families:'))
+    const commands2 = []
+    const injectDeps = []
+    apply({
+        tools: { register: () => {} },
+        inject: (deps, callback) => {
+            injectDeps.push(deps.join(','))
+            callback({ commands: { register: (def) => { commands2.push(def); return () => {} } } })
+            return () => {}
+        },
+    }, (def) => def)
+    ok('uses ctx.inject(["commands"]) when available', injectDeps.includes('commands') && commands2.some((c) => c.name === 'toolkit-check'))
+}
+
 console.log('== 2. report formatting ==')
 {
     const report = formatStatus({
@@ -25,13 +48,13 @@ console.log('== 2. report formatting ==')
         families: [
             { family: 'ast', enabled: true, alwaysOn: false, expected: ['ast_search', 'ast_edit'], registered: ['ast_search'], missing: ['ast_edit'] },
             { family: 'table', enabled: true, alwaysOn: false, expected: ['table_diff'], registered: ['table_diff'], missing: [] },
-            { family: 'status', enabled: true, alwaysOn: true, expected: ['toolkit_check'], registered: ['toolkit_check'], missing: [] },
+            { family: 'status', enabled: true, expected: ['toolkit_check'], registered: ['toolkit_check'], missing: [] },
             { family: 'download', enabled: false, alwaysOn: false, expected: ['download'], registered: [], missing: ['download'] },
         ],
         totalExpected: 5,
         totalRegistered: 3,
         errors: [{ section: 'ast.edit', family: 'ast', message: 'cannot find module @ast-grep/napi' }],
-        commands: { expected: ['checkpoint', 'rewind'], registered: ['checkpoint'], missing: ['rewind'], errors: ['registration refused'] },
+        commands: { expected: ['checkpoint', 'rewind', 'toolkit-check'], registered: ['checkpoint', 'toolkit-check'], missing: ['rewind'], errors: ['registration refused'] },
         skills: [
             { name: 'dsh-toolkit', registered: true, error: null },
             { name: 'dsh-toolkit-ast-rules', registered: false, error: 'skills service unavailable' },
@@ -44,13 +67,13 @@ console.log('== 2. report formatting ==')
     ok('totals reflect registered vs expected', report.includes('tools: 3/5 registered') && report.includes('1 family off'))
     ok('enabled family with a missing tool', report.includes('- ast: ON — 1/2 tools; missing: ast_edit'), report.split('\n').find((l) => l.startsWith('- ast:')))
     ok('fully registered family lists its tools', report.includes('- table: ON — 1/1 tools (table_diff)'))
-    ok('always-on status family', report.includes('- status: ALWAYS ON — 1/1 tools (toolkit_check)'))
+    ok('enabled status family', report.includes('- status: ON — 1/1 tools (toolkit_check)'))
     ok('disabled family explains how to enable', report.includes('- download: OFF — 0/1 tools; switch on in the dsh-toolkit settings card'))
-    ok('commands show missing values', report.includes('Commands: /checkpoint, /rewind — 1/2 registered; missing: rewind'))
+    ok('commands show missing values', report.includes('Commands: /checkpoint, /rewind, /toolkit-check — 2/3 registered; missing: rewind'))
     ok('skills show registration state and error', report.includes('dsh-toolkit (registered)') && report.includes('dsh-toolkit-ast-rules (NOT registered: skills service unavailable)'))
     ok('dependency probes show availability', report.includes('yaml=available') && report.includes('node:sqlite=unavailable'))
-    ok('errors are listed with section and family', report.includes('ast.edit (ast): cannot find module @ast-grep/napi') && report.includes('checkpoint.commands: registration refused'))
-    ok('ends with the settings hint', report.trimEnd().endsWith('Family switches live in the dsh-toolkit settings card and apply immediately.'))
+    ok('errors are listed with section and family', report.includes('ast.edit (ast): cannot find module @ast-grep/napi') && report.includes('commands: registration refused'))
+    ok('mentions the switches and the always-available command', report.includes('Family switches live in the dsh-toolkit settings card and apply immediately.') && report.includes('The /toolkit-check slash command prints this report'))
     const sparse = formatStatus({})
     ok('empty snapshot still formats', /version: unknown/.test(sparse) && /Errors: none/.test(sparse))
 }
@@ -64,6 +87,7 @@ console.log('== 3. status ledger ==')
     status.recordToolSkipped('ast_edit')
     status.recordError('ast.edit', 'ast', new Error('boom'))
     status.recordCommand('checkpoint')
+    status.recordCommand('toolkit-check')
     status.expectSkill('dsh-toolkit')
     status.recordSkill('dsh-toolkit', true)
     const snap = status.snapshot()
@@ -72,7 +96,7 @@ console.log('== 3. status ledger ==')
     ok('registered and missing tools are separated', ast.registered.includes('ast_search') && ast.missing.includes('ast_edit') && !ast.registered.includes('ast_edit'))
     ok('skipped tools are tracked', ast.skipped.includes('ast_edit'))
     ok('error messages are normalized from Error objects', ast.errors.length === 1 && ast.errors[0].message === 'boom')
-    ok('commands and skills reflected', snap.commands.registered.includes('checkpoint') && snap.commands.missing.includes('rewind') && snap.skills[0].registered === true)
+    ok('commands and skills reflected', snap.commands.registered.includes('checkpoint') && snap.commands.registered.includes('toolkit-check') && snap.commands.missing.includes('rewind') && snap.skills[0].registered === true)
     ok('expected tool count is 14', snap.totalExpected === 14, String(snap.totalExpected))
     ok('registered skill names helper', registeredSkillNames(snap.skills).join(',') === 'dsh-toolkit')
 }
@@ -157,7 +181,7 @@ console.log('== 8. config and family switches ==')
     const { normalizeConfig, familyOfTool, gateDefineTool, describeConfig, FAMILIES, FAMILY_TOOLS } = await import('../lib/configure.js')
     const cfg = normalizeConfig()
     ok('all families default on', FAMILIES.every((f) => cfg.families[f] === true), JSON.stringify(cfg.families))
-    ok('status family is always on and cannot be switched off', FAMILIES.includes('status') && normalizeConfig({ families: { status: false } }).families.status === true)
+    ok('status family is optional and follows the switch', FAMILIES.includes('status') && normalizeConfig({ families: { status: false } }).families.status === false && normalizeConfig({ families: { status: true } }).families.status === true)
     ok('only explicit false disables', normalizeConfig({ families: { ast: 0, session: '' } }).families.ast === true)
     ok('disabling one family only affects that family', (() => { const c = normalizeConfig({ families: { ast: false } }); return c.families.ast === false && c.families.table === true })())
     ok('tool -> family map covers every tool', Object.values(FAMILY_TOOLS).flat().every((name) => familyOfTool(name) !== 'other') && familyOfTool('toolkit_check') === 'status')

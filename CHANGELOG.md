@@ -4,6 +4,14 @@
 > 本机运维目录下的 `sessions\dsh-plugin\docs\2026-10-10-generic-diff\LOG.md`（不随包发布）。
 > 改动流程：改源码 → 跑 `test/*-selftest.mjs` → **手动同步进 `~\.dsh\profiles\<名>\node_modules\dsh-toolkit`**（profile 的安装副本不会被 `pnpm install file:` 刷新 —— lockfile 条目没变就不动，所以只能手抄或跑 `bin/install-toolkit.mjs`）→ 重启宿主。
 
+## 0.15.0 — 2026-12-31（`toolkit_check` 改为可选 `status` 家族；新增 `/toolkit-check` 命令）
+
+- **省 token**：`toolkit_check` 不再常驻 schema。`status` 成为第 7 个可开关家族（Config 默认 `false`），默认不注册；需要模型自查时，在「设置 → 工具集」打开 **Status check**（或在 profile 配置写 `status: true`）。默认配置比「全开」少 **549 B ≈137 tokens/轮**（工具 schema 482 B + routing 67 B；全开常驻 34,013 B → 默认 33,464 B）。
+- **`/toolkit-check` 斜杠命令始终可用**：给用户打印同一份状态报告（家族开关 / 工具注册 / 错误 / 命令 / skills / 依赖），不占模型工具 schema。`toolkit_check` 报告里的命令计数现在包含 `/toolkit-check`（3/3）；命令注册失败只记入台账、不抛。
+- **工具面保持**：仍是六族 13 个工具 + 可选 `toolkit_check`（合计 14）；`toolkit_check` 的 schema 与报告格式不变，只是默认不加载。已开启的 profile 需要模型调用时在设置卡片打开 Status check（即时生效，无需重启）；没开时用 `/toolkit-check` 命令。
+- **度量修正**：`scripts/measure-schemas.mjs` 的 routing 段现在计入两个已注册 skill 名（旧 755 B 漏算 skills 行）；全开基线工具 schema 仍 **33,144 B**，routing **869 B**（7 行），常驻 **34,013 B**，按需文档 **73,848 B**。
+- 测试：**37 套件 / 1,515 断言**（另有 3 条按环境 SKIP），0 failed；`check-package` 62/62、`docs-claims` 全绿；client-half 断言 7 个开关，host-surface 增加「status 关闭时工具不注册但命令仍在」的入口级断言。
+
 ## 0.14.0 — 2026-12-31（模型可见内容全英文；`toolkit_help` → `toolkit_check`；说明文档改为 host skills）
 
 - **模型可见内容全部英文**：工具 schema（含 `deps.js` 生成的参数范围提示）、routing 注入段、所有工具回执 / 错误 / 警告 / 提示，以及 `docs/TOOLKIT.md`、`README.md`、`docs/DOWNLOAD.md`、`docs/README.md`、`docs/schema-measurement.md` 与 `THIRD-PARTY-NOTICES.md`。中文只保留在代码注释、历史 CHANGELOG、界面本地化字典与编码探测数据里；`docs-claims` 现在断言文档里不含中文字符。

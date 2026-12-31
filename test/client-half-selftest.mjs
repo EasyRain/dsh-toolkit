@@ -6,7 +6,7 @@
  *   ① `window.__ModuleLoader__.load({id, factory})` 的 id 必须是**包名**（宿主按裸包名挂浏览器半）；
  *   ② 工厂返回的客户端插件形状（name/inject/apply），`apply` 不抛错、且只在
  *      `whileServed(['dsh-toolkit'])` 成立时登记 `settings.section`；
- *   ③ 六个开关的渲染与写回：值取 `snapshot.value[key] !== false`（与宿主同口径），
+ *   ③ 七个开关的渲染与写回：值取 `snapshot.value[key] !== false`（与宿主同口径），
  *      交互走 `form.set(key, boolean)`。
  *
  * 桩 React 只实现 `createElement/useState/useEffect`，并把元素树递归"渲染"成普通对象树，
@@ -121,10 +121,10 @@ console.log('§3 apply 登记设置节')
     ok('order 是数字', typeof spec.order === 'number')
     ok('label 是函数且非空', typeof spec.label === 'function' && String(spec.label()).length > 0)
 
-    console.log('§4 渲染六个开关')
+    console.log('§4 渲染七个开关')
     const tree = render([{ type: seen.sections[0].component, props: {}, children: [] }])
     const boxes = flatten(tree).filter((n) => n.type === 'input' && n.props.type === 'checkbox')
-    ok('渲染出 6 个 checkbox（help 常开，不在卡片里）', boxes.length === 6, `实际 ${boxes.length}`)
+    ok('渲染出 7 个 checkbox（含可选的状态检查）', boxes.length === 7, `实际 ${boxes.length}`)
     ok('缺省字段视为关（value 里没有 session 就不勾）', boxes[2]?.props.checked === false)
     ok('显式 false 视为关（table=false）', boxes[1]?.props.checked === false)
     ok('可写时不禁用', boxes.every((b) => b.props.disabled === false))

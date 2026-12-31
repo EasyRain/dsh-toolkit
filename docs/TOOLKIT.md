@@ -5,7 +5,7 @@
 
 ## overview
 
-Six switchable families with 13 tools, plus the always-on `toolkit_check` tool (14 tools in total). Which one to use:
+Six switchable tool families with 13 tools, plus the optional `status` family with `toolkit_check` (14 tools in total; off by default). Which one to use:
 
 | Your question | Use |
 |---|---|
@@ -15,11 +15,11 @@ Six switchable families with 13 tools, plus the always-on `toolkit_check` tool (
 | "What differs between two tables / two packages / two exports" (glossaries, localization, config, CSV/SQLite) | `table_diff` (run `table_peek` first to see how it was parsed) |
 | "Save a copy before editing, roll back if it breaks" | `checkpoint action:"create"` → `checkpoint action:"diff"` → `checkpoint action:"restore"` |
 | "The file may be GBK/GB18030, I need several ranges at once, or I need CAS writes" | `file` (read / write / edit / copy / move / remove / mkdir / stat) |
-| "Which families are enabled right now / is the plugin healthy" | `toolkit_check` (always on, cannot be disabled) |
+| "Which families are enabled right now / is the plugin healthy" | run the `/toolkit-check` slash command, or enable the `status` family and call `toolkit_check` |
 
 General principle: **look first with read-only tools, then touch write tools**; write tools always preview first.
 
-The six switchable families are `ast`, `table`, `session`, `checkpoint`, `download` and `file`. The plugin no longer ships a bash/shell family — the host provides `pwsh` for shell commands. `toolkit_check` is always on and reports each family's enabled/registered state, errors, slash commands, skills and dependency probes.
+The six tool families are `ast`, `table`, `session`, `checkpoint`, `download` and `file`. The optional `status` family adds `toolkit_check`; it is off by default, so the model only pays for that schema when you turn it on in the settings card. The `/toolkit-check` slash command is always available and prints the same status report (each family's enabled/registered state, errors, slash commands, skills and dependency probes) for the user. The plugin no longer ships a bash/shell family — the host provides `pwsh` for shell commands.
 
 ## batch-edit limits
 
@@ -293,12 +293,12 @@ if it does not match, installation and activation are **blocked** as `incompatib
 > So when you see "desktop 2.x" **do not** widen the range — it was once changed to `<3.0.0-0`, which compared the wrong thing (the desktop number), and has been changed back.
 > Criteria: `dsh --version` (= kernel version) + the plugin manager's `incompatible with dsh <version>` log.
 
-- **Family switches (all off by default)**: all six families are **off by default**; after installing, enable the ones you need in "Settings → toolset" (switches **apply live**, no restart needed; `toolkit_check` is always on and cannot be disabled). **Which families are enabled right now, and how to enable them**: run `toolkit_check` — it reports each family's enabled/registered state, errors, slash commands, skills and dependency probes, generated from the live implementation.
+- **Family switches (all off by default)**: all seven switches — the six tool families plus the optional `status` check — are **off by default**; after installing, enable the ones you need in "Settings → toolset" (switches **apply live**, no restart needed). The `/toolkit-check` slash command is always available and costs no model-tool schema. **Which families are enabled right now, and how to enable them**: run `/toolkit-check`, or enable the `status` family and call `toolkit_check`; both report each family's enabled/registered state, errors, slash commands, skills and dependency probes from the live implementation.
 - **Tested lines**: `0.2.0-rc.2` / `0.2.1-rc.2` / `0.2.1-rc.4` (NEXT 2.0.21 kernel) / `0.2.2-rc.1` (NEXT 2.0.22) / `0.2.2-rc.5` (NEXT 2.0.24) / `0.2.3-alpha.4` (NEXT 2.0.26) / `0.3.0-rc.1` (official 0.3.0-rc.1) / `0.3.0-rc.2` / `0.3.0-rc.3` / `0.3.0-rc.4` / `0.3.0-rc.5` / **`0.4.0-rc.1` (official 0.4.0-rc.1)** all passed the gate, and were verified **at runtime** too (0.2.1: seven sections `apply ok`, the tools of the five families then available verified usable, the settings switch `applies:"live"`, checkpoint's `fs/write-intent`/`fs/edit-intent` pre-images still firing as usual; 0.2.2: seven sections `apply ok`, all six families' tools called one by one, all 31 suites green).
   **The prerelease activation gate was measured**: `<0.3.0-0` kept 0.3.0-rc.1 out, and `<0.4.0-0` kept 0.4.0-rc.1 out (prerelease tag `rc` > `0`); the plugin manager reported `incompatible-version`, with no tools registered at all; relaxing to the next major version restored it (0.3.0-rc.1 with `<0.4.0-0`, 0.4.0-rc.1 with `<0.5.0-0`).
   **0.4.0-rc.1 measured**: after relaxing the range all 14 tools registered, and `file`, `session_list`/`session_read`, `ast_search`/`ast_edit`, `table_peek`, `checkpoint` (journal pre-images for `apply_patch`), `toolkit_check`, `settings.form`, `/checkpoint`+`/rewind` all worked normally.
   The breaking changes in 0.2.1 (removing the `./invariant` export and `@deepseek-ai/dsh-invariants`, splitting the input-area stats line into `activity`/`usage`, dropping `both` from tool display, subpath plugins no longer reading a standalone `package.json`) **none were used by this plugin**; the 0.2.2 removal of the whole `ops_bash`/`ops_read`/`ops_write`/`ops_grep`/`ops_glob`/`ops_discover_tools` group **likewise was not used at all** (the affected package is `dsh-ops`, unrelated to this plugin).
-- **How to check yourself before/after upgrading DSH**: when the host version changes, first confirm the `engines.dsh` range still covers it; then restart and look at the beacon (`~/.dsh/dsh-toolkit/_toolkit-load.log`) for seven sections of `apply ok`, and whether the family switches are still on the settings page and `applies` is still `live`. For the current runtime state, run `toolkit_check`.
+- **How to check yourself before/after upgrading DSH**: when the host version changes, first confirm the `engines.dsh` range still covers it; then restart and look at the beacon (`~/.dsh/dsh-toolkit/_toolkit-load.log`) for the section `apply ok` lines, and whether the family switches are still on the settings page and `applies` is still `live`. For the current runtime state, run `/toolkit-check` (or enable the `status` family and call `toolkit_check`).
 - **How to write version branches when you really need them**: prefer **capability probing + fallback** (e.g. take the old path when `ctx.get('invariants') === undefined`) over hard version comparisons; only use the comparison with `getDshRuntimeVersion()` from `@deepseek-ai/dsh-app-boot` when there is no probeable signal. At each branch, write a comment saying "why this branch exists and in which host version it was introduced/removed".
 - **A general lesson for the plugin ecosystem** (for users who hit the same problem): for paid/third-party plugins, **one version is not necessarily valid on both lines** — some versions drop the old line to support the new one (declaring an exact version range rather than `>=`). Before upgrading the host or a plugin, run a compatibility decision against the target version first, then decide which version to pin.
 

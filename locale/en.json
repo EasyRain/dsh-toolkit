@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Toolkit (dsh-toolkit)",
-    "description": "Six families, 14 tools: table diff (table_diff/table_peek), AST search and rewriting (ast_search/ast_dump_tree/ast_test_rule/ast_edit), session logs, checkpoint/rewind, multi-threaded download, and file access (encoding probe + revision CAS), plus the always-on toolkit_check status tool. Every family is **off by default** — enable them in Settings → 工具集. Usage docs ship as the dsh-toolkit and dsh-toolkit-ast-rules host skills."
+    "description": "Six tool families, 13 tools: table diff (table_diff/table_peek), AST search and rewriting (ast_search/ast_dump_tree/ast_test_rule/ast_edit), session logs, checkpoint/rewind, multi-threaded download, and file access (encoding probe + revision CAS), plus the optional status-check family with toolkit_check (off by default; 14 tools in total). The /toolkit-check slash command is always available. Every family is **off by default** — enable them in Settings → 工具集. Usage docs ship as the dsh-toolkit and dsh-toolkit-ast-rules host skills."
   }
 }

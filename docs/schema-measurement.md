@@ -12,19 +12,25 @@ The practice is borrowed from [T-Auto/dsh-ops](https://github.com/T-Auto/dsh-ops
   | Component | Bytes | Notes |
   |---|---:|---|
   | Tool schemas (14 tools) | **33,144 B** | family subtotals in `docs/schema-baseline.json` → `families` |
-  | Prompt routing section (`routingSection`) | **755 B** (6 lines) | advertises only actually mounted tools; disappears when nothing relevant is mounted |
-  | **Resident total** | **33,899 B ≈8,475 tok** | the `resident` field in the report |
+  | Prompt routing section (`routingSection`) | **869 B** (7 lines) | advertises only actually mounted tools plus the registered host skills; disappears when nothing relevant is mounted |
+  | **Resident total** | **34,013 B ≈8,504 tok** | the `resident` field in the report |
 
   `approximateTokens = ceil(bytes / 4)` is a rough guide, not a tokenizer. Almost all model-visible text is now English (ASCII), so bytes/4 is a reasonable approximation for this repository.
 
 **Baseline re-freezes** (each one is a deliberate decision; numbers are re-frozen only after accepting the change):
 
+- **0.15.0 — `status` family becomes optional (off by default); `/toolkit-check` command added**:
+  the all-families-on baseline is unchanged at **33,144 B** of tool schemas; the routing section is **869 B** (with
+  both skills advertised) and the resident total is **34,013 B**. A default profile (status off) carries **32,662 B**
+  of tool schemas plus an **802 B** routing section = **33,464 B resident**, saving **549 B (≈137 tokens)** per request
+  versus all-on. The `/toolkit-check` slash command costs no model-tool schema. The measurement now includes the two
+  registered skill names in the routing section (previously they were omitted, so the 0.14.0 figure was 114 B low).
 - **0.14.0 — `toolkit_help` → `toolkit_check`, docs delivered as host skills, all model-visible text in English**:
-  tool schemas 33,766 → **33,144 B (−622 B)**; 14 tools. The `help` family (1,112 B) was replaced by the always-on
+  tool schemas 33,766 → **33,144 B (−622 B)**; 14 tools. The `help` family (1,112 B) was replaced by the then-always-on
   `status` family with `toolkit_check` (**482 B**); `ast` 8,822 → **8,846 B (+24 B)** because descriptions now point at the
-  `dsh-toolkit-ast-rules` skill; `table` 6,252 → **6,236 B (−16 B)**. The routing section grew 649 → **755 B** because it
-  now advertises `toolkit_check` and both skills. The on-demand document grew 62,786 → **73,353 B** (English usage guide,
-  split into two skills; only the loaded skill is paid).
+  `dsh-toolkit-ast-rules` skill; `table` 6,252 → **6,236 B (−16 B)**. The routing section grew 649 → **869 B** when measured
+  with both skills included (the initial 0.14.0 measurement omitted the skill line and read 755 B). The on-demand document grew 62,786 → **73,353 B** (English usage guide,
+  split into two skills; only the loaded skill is paid at that release).
 - **0.13.0 — remove the bash/shell family in favor of host `pwsh`**: tool schemas 36,571 → **33,766 B (−2,805 B)**;
   tools 15 → **14**; `toolkit_help` 1,112 B; on-demand document 75,780 → **62,786 B**.
 - Earlier re-freezes (session-family expansion, download/checkpoint tool merges, AST engine swap, etc.) are recorded in
@@ -33,7 +39,7 @@ The practice is borrowed from [T-Auto/dsh-ops](https://github.com/T-Auto/dsh-ops
 **Scope boundary (important)**: "tool schema" here counts only `{name, description, parameters}` — **`output.schema` is not included**.
 Output schemas describe what a result looks like and are not repeated per session; the three fields above are what is paid every turn.
 
-**On-demand cost is separate**: `docs/TOOLKIT.md` is **73,353 B** (baseline value; `docs/schema-current.json` → `onDemand.bytes` is the latest measurement). It is the content of two host skills, `dsh-toolkit` (main guide) and `dsh-toolkit-ast-rules` (the adapted ast-grep rule guide); an agent pays only for the skill it loads.
+**On-demand cost is separate**: `docs/TOOLKIT.md` is **73,848 B** (baseline value; `docs/schema-current.json` → `onDemand.bytes` is the latest measurement). It is the content of two host skills, `dsh-toolkit` (main guide) and `dsh-toolkit-ast-rules` (the adapted ast-grep rule guide); an agent pays only for the skill it loads.
 
 **Family subtotals** (same as `docs/schema-baseline.json`):
 
@@ -43,7 +49,7 @@ Output schemas describe what a result looks like and are not repeated per sessio
 - `checkpoint` 3,721 B (1 tool)
 - `download` 3,762 B (1 tool)
 - `file` 4,729 B (1 tool)
-- `status` 482 B (1 tool: `toolkit_check`, always on)
+- `status` 482 B (1 tool: `toolkit_check`, optional and off by default)
 
 **Per-tool sizes**:
 

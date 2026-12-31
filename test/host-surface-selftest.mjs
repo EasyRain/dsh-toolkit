@@ -228,7 +228,7 @@ console.log('== real entry: six sections register through ONE apply() ==')
  // 工具面收敛：download 3→1、checkpoint 7→1 ⇒ 无外部依赖的工具从 19 降到 11
     const depFree = ['download', 'table_diff', 'table_peek', 'session_list', 'session_read', 'session_diff', 'session_export',
         'checkpoint', 'toolkit_check']
-    ok('无外部依赖的各族 + 帮助全部注册（9 个）', depFree.every((n) => names.includes(n)), `${names.length} 个`)
+    ok('无外部依赖的各族 + 状态检查全部注册（9 个）', depFree.every((n) => names.includes(n)), `${names.length} 个`)
     const expectedTools = 14
     if (names.length === expectedTools) ok(`安装副本下 ${expectedTools} 个工具全注册（含 AST 族与 file）`, ['ast_search', 'ast_edit', 'ast_dump_tree', 'ast_test_rule', 'file'].every((n) => names.includes(n)))
     else ok(`源树下 AST 族按设计被隔离（${names.length} 个工具；缺的正是需要 @ast-grep/napi 的那 4 个（+ session 合并后总数更少））`, names.length === 9 && !names.includes('ast_edit'))
@@ -237,9 +237,10 @@ console.log('== real entry: six sections register through ONE apply() ==')
     let statusReport = ''
     try { statusReport = await checkTool.execute({}, {}) } catch (error) { statusReport = `ERROR ${error instanceof Error ? error.message : String(error)}` }
     ok('toolkit_check reports the actual registered tools', statusReport.includes(`tools: ${names.length}/14 registered`), statusReport.split('\n').slice(1, 3).join(' / '))
-    ok('toolkit_check reports registered slash commands', /Commands: \/checkpoint, \/rewind — 2\/2 registered/.test(statusReport), statusReport.split('\n').find((l) => l.startsWith('Commands:')))
+    ok('toolkit_check reports registered slash commands', /Commands: \/checkpoint, \/rewind, \/toolkit-check — 3\/3 registered/.test(statusReport), statusReport.split('\n').find((l) => l.startsWith('Commands:')))
     ok('toolkit_check reports skills unavailable in this fake host', /dsh-toolkit \(NOT registered/.test(statusReport), statusReport.split('\n').find((l) => l.startsWith('Skills:')))
     ok('toolkit_help is gone from the registry', !names.includes('toolkit_help') && checkTool !== undefined)
+    ok('/toolkit-check command is registered through the entry', cmds.some((c) => c.name === 'toolkit-check'), cmds.map((c) => c.name).join(','))
     const routingOut = routingText === null ? '' : String(routingText())
     ok('routing section registers and advertises the mounted tools', routingOut.startsWith('## dsh-toolkit') && routingOut.includes('table_diff') && routingOut.includes('checkpoint') && routingOut.includes('download'), routingOut.slice(0, 80))
     ok('routing advertises toolkit_check', routingOut.includes('toolkit_check'))
@@ -258,6 +259,38 @@ console.log('== real entry: six sections register through ONE apply() ==')
     const staticSectionImports = [...entrySrc.matchAll(/^import .* from '\.\/(search|session|checkpoint|tablediff|check|ast\/edit)\.?[^']*'/gm)].map((m) => m[0])
     ok('入口没有静态 import 功能段（改为段内 await import）', staticSectionImports.length === 0, staticSectionImports.join(' | '))
     ok('入口里有 6 处 await import(...)（分段加载）', (entrySrc.match(/await import\('\.\//g) ?? []).length >= 6, String((entrySrc.match(/await import\('\.\//g) ?? []).length))
+
+    // 0.15.0: the status family is optional. With it off, the tool disappears but the command stays.
+    const got2 = []
+    const cmds2 = []
+    const reg2 = { register: (t) => got2.push(t), getAll: () => got2 }
+    const commandsService2 = { register: (c) => cmds2.push(c) }
+    let routingText2 = null
+    const systemPromptService2 = {
+        section: (spec) => {
+            routingText2 = typeof spec.text === 'function' ? spec.text : () => String(spec.text ?? '')
+            return () => {}
+        },
+    }
+    const ctx2 = {
+        tools: reg2,
+        commands: commandsService2,
+        systemPrompt: systemPromptService2,
+        get: (n) => (n === 'tools' ? reg2 : n === 'commands' ? commandsService2 : n === 'systemPrompt' ? systemPromptService2 : undefined),
+        on: () => () => {},
+        effect: (fn) => { try { return fn() } catch { return undefined } },
+        logger: { warn: () => {} },
+        inject: (deps, cb) => { try { cb(ctx2) } catch { /* optional services */ } },
+    }
+    await entry.apply(ctx2, { families: { status: false } })
+    const names2 = got2.map((t) => t.name)
+    ok('status family off ⇒ toolkit_check is not registered', !names2.includes('toolkit_check') && names2.includes('table_diff') && names2.includes('checkpoint'), names2.join(','))
+    ok('/toolkit-check command registers even when the status tool is off', cmds2.some((c) => c.name === 'toolkit-check'), cmds2.map((c) => c.name).join(','))
+    let commandOut = ''
+    try { commandOut = String(await cmds2.find((c) => c.name === 'toolkit-check').handler({})) } catch (error) { commandOut = `ERROR ${error instanceof Error ? error.message : String(error)}` }
+    ok('command report shows the status family as off and still lists the other families', /- status: OFF — 0\/1 tools/.test(commandOut) && /- table: ON — 2\/2 tools/.test(commandOut), commandOut.split('\n').find((l) => l.startsWith('- status:')))
+    const routingOut2 = routingText2 === null ? '' : String(routingText2())
+    ok('routing no longer advertises toolkit_check when its family is off', routingOut2.startsWith('## dsh-toolkit') && !routingOut2.includes('toolkit_check'), routingOut2.slice(0, 60))
 }
 
 console.log('== schema 形状契约（宿主 DSL 的硬规则）==')

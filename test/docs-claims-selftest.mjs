@@ -79,7 +79,7 @@ if (registered.length === 0) {
         ok(`${fam} family: ${names.length} listed, ${actual} registered`, actual === names.length, actual === names.length ? '' : registered.join(','))
         ok(`${fam} family tools are in the docs`, names.every((n) => DOC.includes(n)), names.filter((n) => !DOC.includes(n)).join(','))
     }
-    ok('toolkit_check is registered in the always-on status family', registered.includes('toolkit_check'))
+    ok('toolkit_check is registered in the optional status family when measurement enables all families', registered.includes('toolkit_check'))
     ok('toolkit_help is no longer registered', !registered.includes('toolkit_help'))
     ok('both skills are implemented', /'dsh-toolkit'/.test(code.skills) && /'dsh-toolkit-ast-rules'/.test(code.skills))
     ok('README.md documents toolkit_check and the skills', ['toolkit_check', 'dsh-toolkit-ast-rules'].every((t) => read('README.md').includes(t)))

@@ -127,7 +127,15 @@ export async function measure({ entry } = {}) {
     let routingSection = null
     try {
         const { renderRouting } = await import(pathToFileURL(join(PACKAGE_ROOT, 'lib/routing.js')).href)
-        const text = renderRouting(rows.map((r) => r.name))
+        // The routing section also advertises the registered host skills. Include them so the
+        // measured resident cost matches what the host actually injects.
+        let skills = []
+        try {
+            const { SKILLS } = await import(pathToFileURL(join(PACKAGE_ROOT, 'lib/skills.js')).href)
+            skills = SKILLS.map((skill) => skill.name)
+        }
+        catch { /* skills module absent: measure the routing section without skill names */ }
+        const text = renderRouting(rows.map((r) => r.name), { skills })
         const bytes = Buffer.byteLength(text, 'utf8')
         routingSection = { bytes, approximateTokens: tokens(bytes), lines: text === '' ? 0 : text.split('\n').length }
     }

@@ -1,7 +1,7 @@
 {
     "name": "dsh-toolkit",
-    "version": "0.14.0",
-    "description": "A multi-tool plugin for DeepSeek Harness: 14 tools in six switchable families (table diff, AST search/rewrite, session logs, checkpoint/rewind, multi-threaded download, file access) plus the always-on toolkit_check status tool. Model-visible text is English; the usage guide ships as two on-demand host skills (dsh-toolkit, dsh-toolkit-ast-rules). Tests: 37 suites via node test/run-all.mjs. SQLite inputs need Node >=23.4 (or 22.5+ with --experimental-sqlite); the rest works on Node 22.5+.",
+    "version": "0.15.0",
+    "description": "A multi-tool plugin for DeepSeek Harness: 13 tools in six switchable tool families (table diff, AST search/rewrite, session logs, checkpoint/rewind, multi-threaded download, file access) plus an optional status-check family with toolkit_check (14 tools in total; the status family is off by default). The /toolkit-check slash command is always available. Model-visible text is English; the usage guide ships as two on-demand host skills (dsh-toolkit, dsh-toolkit-ast-rules). Tests: 37 suites via node test/run-all.mjs. SQLite inputs need Node >=23.4 (or 22.5+ with --experimental-sqlite); the rest works on Node 22.5+.",
     "license": "MIT",
     "author": "EasyRain",
     "keywords": [
@@ -104,7 +104,7 @@
     },
     "meta": {
         "title": "dsh-toolkit (table diff / AST / session logs / checkpoints / download)",
-        "description": "14 tools: table_diff/table_peek (hash-join diff of arbitrary table formats), ast_search/ast_dump_tree/ast_test_rule/ast_edit (in-process @ast-grep, literal rename + coverage checks), session_* (native multi-frame zstd session logs), checkpoint (7 actions), download (multi-thread + resume), file (read/stat/diff/write/edit/replace/copy/move/remove/mkdir), toolkit_check (always-on status). Usage docs ship as the dsh-toolkit and dsh-toolkit-ast-rules host skills."
+        "description": "14 tools: table_diff/table_peek (hash-join diff of arbitrary table formats), ast_search/ast_dump_tree/ast_test_rule/ast_edit (in-process @ast-grep, literal rename + coverage checks), session_* (native multi-frame zstd session logs), checkpoint (7 actions), download (multi-thread + resume), file (read/stat/diff/write/edit/replace/copy/move/remove/mkdir) and toolkit_check (optional status check; off by default). The /toolkit-check slash command is always available. Usage docs ship as the dsh-toolkit and dsh-toolkit-ast-rules host skills."
     },
     "icon": "icon.svg"
 }
