@@ -241,6 +241,12 @@ console.log('== 13. 隐藏宿主 pwsh（Windows，省常驻 schema）==')
     ok('restrict 永久失败只记一次日志', logs.slice(before).filter((line) => /hiding failed/.test(line)).length === 1, logs.slice(before).join(' | '))
     handlers['agent/disposed']?.({ agent: second })
     ok('会话销毁时还原', disposed.includes('a2'), disposed.join(','))
+    // shell 族关掉时必须把宿主 pwsh 放回去（否则会话一个 shell 都没有）
+    mounted.setEnabled(false)
+    ok('关闭 shell 族时放回宿主 pwsh', disposed.includes('a1') && disposed.includes('a3') && disposed.includes('a4'), disposed.join(','))
+    const callsBeforeEnable = calls.length
+    mounted.setEnabled(true)
+    ok('重新开启 shell 族时给现有会话补隐藏', calls.length === callsBeforeEnable + 1 && calls[callsBeforeEnable].agent === 'a1', JSON.stringify(calls.map((call) => call.agent)))
     cleanup?.()
     ok('插件卸载时把剩下的都还原', disposed.includes('a1'), disposed.join(','))
     ok('日志里有动作记录', logs.some((line) => /hidden/.test(line)), logs.join(' | '))

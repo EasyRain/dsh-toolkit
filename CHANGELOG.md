@@ -4,6 +4,14 @@
 > 本机运维目录下的 `sessions\dsh-plugin\docs\2026-10-10-generic-diff\LOG.md`（不随包发布）。
 > 改动流程：改源码 → 跑 `test/*-selftest.mjs` → **手动同步进 `~\.dsh\profiles\<名>\node_modules\dsh-toolkit`**（profile 的安装副本不会被 `pnpm install file:` 刷新 —— lockfile 条目没变就不动，所以只能手抄或跑 `bin/install-toolkit.mjs`）→ 重启宿主。
 
+## 0.12.14 — 2026-12-31（关闭 shell 族时把宿主 pwsh 放回去）
+
+- 修复：`shell` 族关掉后宿主 `pwsh` 仍然被隐藏 —— 隐藏条件看的是"Niubash 运行时存在"，而族关闭时 `bash.apply()` 仍返回 1，
+  于是每次重装都会继续挂隐藏（`tools.restrict({deny})` 也不会撤销），结果会话里一个 shell 都没有。
+- 现在 `mountShellFamily()` 按 `familyEnabled('shell')` 启停隐藏（`host-shell.js` 新增 `setEnabled()`）：
+  族关掉时释放已有 deny、把宿主 `pwsh` 放回去；重新开启时给现有会话补上隐藏。回归 +2 条。
+- 全量 **40 套件 / 1,722 断言**；`check-package` 62/62；schema 不变（36,571 B）。
+
 ## 0.12.13 — 2026-12-27（兼容内核 0.4.0-rc.1：放宽 engines；0.4 破坏性变更核对 + 真机冒烟）
 
 - DSH 0.4.0-rc.1 上插件再次被 `engines.dsh` 闸门拦下：`<0.4.0-0` 不含 `0.4.0-rc.1`（预发布标识 `rc` > `0`，`incompatible-version`，工具全没注册）。
