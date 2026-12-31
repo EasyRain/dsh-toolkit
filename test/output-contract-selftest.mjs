@@ -128,7 +128,11 @@ function lintSchema(schema, where, out) {
     if (Array.isArray(schema)) { schema.forEach((s, i) => lintSchema(s, `${where}[${i}]`, out)); return }
     if (schema.type === 'object') {
         const hasProps = schema.properties !== undefined && Object.keys(schema.properties).length > 0
-        if (schema.additionalProperties === false && !hasProps) {
+        // A tool that takes no parameters is emitted by the host as {type:"object", additionalProperties:false}
+        // with no properties at all. That is a valid empty input surface (nothing can be returned or passed
+        // into an undeclared property); the P0 bug was about a *value* schema that could return fields.
+        const rootParameters = /\.parameters$/.test(where)
+        if (schema.additionalProperties === false && !hasProps && !rootParameters) {
             out.push(`${where}: object + additionalProperties:false 但没声明 properties（宿主会拒收返回体/入参）`)
         }
     }
@@ -176,7 +180,7 @@ const EXPECTED_PARAMS = {
         'id', 'all', 'limit', 'deletePart', 'waitMs'],
     table_diff: ['a', 'b', 'format', 'formatA', 'formatB', 'keyField', 'valueField', 'keyFieldA', 'valueFieldA', 'keyFieldB', 'valueFieldB', 'keyHints', 'valueHints', 'mapA', 'mapB', 'mapAFrom', 'mapATo', 'mapBFrom', 'mapBTo', 'mapMode', 'ci', 'trim', 'filter', 'only', 'limit', 'showValues', 'query', 'normalize', 'ordered', 'table', 'valueFields'],
     table_peek: ['source', 'format', 'keyField', 'valueField', 'keyHints', 'valueHints', 'query', 'normalize', 'ordered', 'table', 'limit'],
-    toolkit_help: ['topic'],
+    toolkit_check: [],
 }
 const paramDrift = []
 for (const t of registered) {
@@ -277,7 +281,7 @@ const READ_ONLY_CALLS = {
     ast_search: { source: 'const a = 1;\nconst b = 2;\n', pattern: 'const $A = $B;', language: 'javascript' },
     ast_dump_tree: { code: 'const a = 1;', language: 'javascript' },
     ast_test_rule: { code: 'const a = 1;', yaml: 'id: t\nlanguage: javascript\nrule:\n  pattern: const $A = $B;\n' },
-    toolkit_help: { topic: 'overview' },
+    toolkit_check: {},
     table_peek: { source: join(sandbox, 'a.csv') },
     table_diff: { a: join(sandbox, 'a.csv'), b: join(sandbox, 'b.csv') },
     session_list: { limit: 1 },
@@ -310,7 +314,7 @@ for (const t of registered) {
 }
 ok(`动态校验：${ran} 个只读工具的返回值都符合自己的 output.schema`, dynamicIssues.length === 0, dynamicIssues.slice(0, 4).join('；'))
 // P0 那一类（`output.schema` 声明了 object 就必须列全真实字段）现在由 ast_search / ast_edit 覆盖；
-// 原来的 ast_grep_help 已在 并入 toolkit_help（后者返回纯字符串，不再有该风险面）。
+// 旧的 ast_grep_help / toolkit_help 路径已移除；toolkit_check 返回纯字符串，不再有该风险面。
 ok('动态校验确实覆盖到了 ast_search（P0 同类工具）', READ_ONLY_CALLS.ast_search !== undefined && registered.some((t) => t.name === 'ast_search'))
 
 rmSync(sandbox, { recursive: true, force: true })

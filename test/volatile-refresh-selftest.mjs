@@ -75,7 +75,7 @@ table = false
 await watcher()
 const off = names(host.live)
 ok('table_* 全部注销', ![...host.live.keys()].some((n) => n.startsWith('table_')), off)
-ok('其余工具仍在（会话/checkpoint/下载/帮助）', ['session_list', 'checkpoint', 'download', 'toolkit_help'].every((n) => host.live.has(n)), off)
+ok('其余工具仍在（会话/checkpoint/下载/状态检查）', ['session_list', 'checkpoint', 'download', 'toolkit_check'].every((n) => host.live.has(n)), off)
 
 console.log('§3 打开回去 → 与初始一致')
 table = true

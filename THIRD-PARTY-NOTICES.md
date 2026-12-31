@@ -1,24 +1,24 @@
-# 第三方声明（Third-Party Notices）
+# Third-Party Notices
 
-本仓库（`dsh-toolkit`）以 **MIT** 发布，见 [`LICENSE`](LICENSE)（Copyright (c) 2026 EasyRain）。
+This repository (`dsh-toolkit`) is released under the **MIT** license; see [`LICENSE`](LICENSE) (Copyright (c) 2026 EasyRain).
 
-**本文件是本仓库所有第三方内容的唯一汇总处**：逐项来源、我们的改动、以及**逐字保留的许可全文**。
-（MIT 的义务是"保留版权与许可声明 + 标注修改"；把这些集中在这里，同时在各文件的头部/开头保留指向本文件的说明。）
+**This file is the single consolidated place for all third-party content in this repository**: the source of each item, our changes, and the **verbatim full license texts**.
+(The MIT obligation is to "keep the copyright and license notice and mark modifications"; those are collected here, while a pointer to this file is kept in the header/opening of each file.)
 
 ---
 
-## 一、随仓库分发（打包进去的）—— 共 3 处
+## 1. Bundled with the repository (shipped inside the package) - 3 items in total
 
-| 本仓库路径 | 上游 | 版本 / commit | 许可 | 我们的改动 |
+| Path in this repository | Upstream | Version / commit | License | Our changes |
 |---|---|---|---|---|
-| [`lib/search.js`](lib/search.js) | `dsh-ast-grep`（npm） | `0.1.0` | MIT（© 2026 lujunjiehhh）→ [见 §1.1](#11-dsh-ast-grep-libsearchjs) | **有修改**，见下 |
-| [`docs/TOOLKIT.md`](docs/TOOLKIT.md) 的 **`## ast-rules` 一节** | [`ast-grep-mcp`](https://github.com/ast-grep/ast-grep-mcp) 的规则指南 | commit `b69eb5391bd93d46ef3dec07de814c3c39675c8f` | MIT（© 2024 Herrington Darkholme）→ [见 §1.2](#12-ast-grep-mcp-docstoolkitmd-的-ast-rules-一节) | **有修改**，见下 |
-| [`lib/file/*`](lib/file/) | [`dsh-ops`](https://github.com/T-Auto/dsh-ops) | `0.4.4`（dist）+ `0.5.0-alpha3`（源码） | MIT（© 2026 T-Auto and the dsh-ops contributors）→ [见 §1.3](#13-dsh-ops--libfile-的语义与-schema) | **实现重写**，仅复用契约/语义 |
+| [`lib/search.js`](lib/search.js) | `dsh-ast-grep` (npm) | `0.1.0` | MIT (© 2026 lujunjiehhh) -> [see 1.1](#11-dsh-ast-grep-to-libsearchjs) | **Modified**, see below |
+| the **`## ast-rules` section** of [`docs/TOOLKIT.md`](docs/TOOLKIT.md) | the rule guide from [`ast-grep-mcp`](https://github.com/ast-grep/ast-grep-mcp) | commit `b69eb5391bd93d46ef3dec07de814c3c39675c8f` | MIT (© 2024 Herrington Darkholme) -> [see 1.2](#12-ast-grep-mcp-to-the-ast-rules-section-of-docstoolkitmd) | **Modified**, see below |
+| [`lib/file/*`](lib/file/) | [`dsh-ops`](https://github.com/T-Auto/dsh-ops) | `0.4.4` (dist) + `0.5.0-alpha3` (source) | MIT (© 2026 T-Auto and the dsh-ops contributors) -> [see 1.3](#13-dsh-ops-to-the-semantics-and-schema-of-libfile) | **Implementation rewritten**; only the contract/semantics are reused |
 
-### 1.1 `dsh-ast-grep` → `lib/search.js`
+### 1.1 `dsh-ast-grep` to `lib/search.js`
 
-- **改动**：① 帮助文档改为**懒加载**（上游在模块导入期 `readFileSync`，文件缺失会让整个插件 import 失败）；② 帮助小节找不到时**降级返回全文 + 提示**（上游会 `throw`）；③ 其余（工具名、参数 schema、`search`/`dumpTree`/`testRule` 逻辑、语言注册表）与上游一致。
-- **许可全文**：
+- **Changes**: (1) The module's bundled help document and the `ast_grep_help` tool were removed (the rule guide is now provided by the `dsh-toolkit-ast-rules` host skill); (2) parameter schemas are normalized for the host, and output/error text is in English with hints added; (3) everything else (`search`/`dumpTree`/`testRule` logic, the language registry, and the tool names) follows upstream.
+- **Full license text**:
 
 ```text
 MIT License
@@ -44,10 +44,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 1.2 `ast-grep-mcp` → `docs/TOOLKIT.md` 的 `## ast-rules` 一节
+### 1.2 `ast-grep-mcp` to the `ast-rules` section of `docs/TOOLKIT.md`
 
-- **改动**：① 由独立文件 `ast-grep.mdc` **并入** `docs/TOOLKIT.md`（去掉 Cursor 用的 YAML frontmatter、标题整体降一级）；② **全文译为中文**（代码块、属性名、YAML 示例保持英文原样）；③ 清理一处排版残留。**语义以上游原文为准**（链接与 commit 见该节开头的引用块）。
-- **许可全文**：
+- **Changes**: (1) The standalone file `ast-grep.mdc` was **merged into** `docs/TOOLKIT.md` (the Cursor YAML frontmatter was removed, and all heading levels were lowered by one); (2) it was reworked as an **English adaptation** based on the upstream English original (the earlier Chinese translation was removed; code blocks, property names, and YAML examples are kept as-is); (3) the upstream MCP tool names were mapped to this plugin's `ast_test_rule` / `ast_search` / `ast_dump_tree` / `ast_edit`, and one formatting leftover was cleaned up. **The upstream original is authoritative for semantics** (links and commit are in the attribution block at the start of that section).
+- **Full license text**:
 
 ```text
 MIT License
@@ -73,13 +73,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### 1.3 `dsh-ops` → `lib/file/*` 的**语义与 schema**
+### 1.3 `dsh-ops` to the semantics and schema of `lib/file/*`
 
-- **改了哪些**：`dsh-ops` 的文件工具核心在 **Rust worker**（`native/crates/*`）里，纯 JS 插件无法复用 ⇒ **实现全部重写**；
-  复用的只有**工具契约与语义**：`read_files` 的多文件 / 多区间 / 编码探测、`inspect_local_file` 的二进制（hex）处理、
-  `write_file` / `edit_file` 的 `expectedRevision` CAS 与原子写、`stat/copy/move/remove` 的参数与失败语义，
-  以及"失败返回可读原因、不抛裸异常"的约定。（早期的 `bash` 族已随 0.13.0 移除，本插件改用宿主自带的 `pwsh`。）
-- **许可全文**：
+- **What changed**: The core of `dsh-ops`'s file tools lives in a **Rust worker** (`native/crates/*`), which a pure-JS plugin cannot reuse, so the **entire implementation was rewritten**.
+  Only the **tool contract and semantics** are reused: multi-file / multi-range / encoding detection for `read_files`, binary (hex) handling for `inspect_local_file`,
+  `expectedRevision` CAS and atomic writes for `write_file` / `edit_file`, the parameters and failure semantics of `stat/copy/move/remove`,
+  and the convention that "failures return a readable reason instead of throwing bare exceptions". (The old `bash` family was removed in 0.13.0; this plugin now uses the host's built-in `pwsh`.)
+- **Full license text**:
 
 ```text
 MIT License
@@ -107,52 +107,52 @@ SOFTWARE.
 
 ---
 
-## 二、历史沿革：曾经并入、现已移除
+## 2. History: formerly bundled, now removed
 
-早期版本还并入了另外两处上游代码。**已从本仓库删除** —— 原因不是许可冲突（MIT 与 Apache-2.0 都允许合规并入），而是为了减少维护面与依赖：
+Earlier versions also bundled two other upstream codebases. **They have been removed from this repository** - not because of a license conflict (both MIT and Apache-2.0 permit compliant incorporation), but to reduce the maintenance surface and dependencies:
 
-| 曾经包含 | 上游 | 许可 | 现状 |
+| Once included | Upstream | License | Current status |
 |---|---|---|---|
-| `lib/edit/*`（8 个文件） | `dsh-ast-edit-tool@0.1.6` | MIT | **已删除** → 自研 [`lib/ast/edit.js`](lib/ast/edit.js)（进程内 `@ast-grep/napi`） |
-| `lib/checkpoint/vendor/diff.mjs` + `LICENSE` + `UPSTREAM.md` | `dsh-checkpoint-rewind@0.6.24` | Apache-2.0 | **已删除** → 自研 [`lib/checkpoint/diff.js`](lib/checkpoint/diff.js)。**故本仓库当前不含 Apache-2.0 代码** |
+| `lib/edit/*` (8 files) | `dsh-ast-edit-tool@0.1.6` | MIT | **Removed** -> self-developed [`lib/ast/edit.js`](lib/ast/edit.js) (in-process `@ast-grep/napi`) |
+| `lib/checkpoint/vendor/diff.mjs` + `LICENSE` + `UPSTREAM.md` | `dsh-checkpoint-rewind@0.6.24` | Apache-2.0 | **Removed** -> self-developed [`lib/checkpoint/diff.js`](lib/checkpoint/diff.js). **Therefore this repository currently contains no Apache-2.0 code** |
 
-> 在 git 历史里仍能看到这些文件，它们只存在于更早的提交中。
-
----
-
-## 三、本仓库其余部分均为自研
-
-`lib/checkpoint/*`、`lib/session/*`、`lib/tablediff/*`、`lib/ast/*`、`lib/glob.js`、`lib/help/*`、`lib/file/*`、`lib/deps.js`、`lib/errors.js`、`lib/index.js`、`docs/TOOLKIT.md`（除 `## ast-rules` 一节）、`test/*`。
+> These files are still visible in the git history; they exist only in earlier commits.
 
 ---
 
-## 四、运行时依赖（不随本仓库分发，各自携带许可）
+## 3. Everything else in this repository is self-developed
 
-| 依赖 | 许可 |
+`lib/checkpoint/*`, `lib/session/*`, `lib/tablediff/*`, `lib/ast/*`, `lib/check/*`, `lib/skills.js`, `lib/status.js`, `lib/glob.js`, `lib/file/*`, `lib/deps.js`, `lib/errors.js`, `lib/index.js`, `docs/TOOLKIT.md` (except the `## ast-rules` section), `test/*`.
+
+---
+
+## 4. Runtime dependencies (not distributed with this repository; each ships its own license)
+
+| Dependency | License |
 |---|---|
 | `@ast-grep/napi` | MIT |
-| `@ast-grep/lang-*`（31 个语言包） | ISC |
+| `@ast-grep/lang-*` (31 language packages) | ISC |
 | `yaml` | ISC |
 | `zod` | MIT |
-| `@deepseek-ai/schemastery`（peer，可选） | 见其自身包内声明 |
+| `@deepseek-ai/schemastery` (peer, optional) | See the declarations in its own package |
 
 ---
 
-## 五、致谢
+## 5. Acknowledgments
 
-- [ast-grep](https://ast-grep.github.io/)（`@ast-grep/*`）—— 本插件的 AST 检索与改写能力都建立在它之上；
-- `dsh-ast-grep` / `dsh-ast-edit-tool` / [`dsh-checkpoint-rewind`](https://github.com/PerryLink/dsh-checkpoint-rewind) —— 早期版本分别提供了 AST 只读工具面、改写工具与 diff 引擎；
-- [`ast-grep-mcp`](https://github.com/ast-grep/ast-grep-mcp) —— `toolkit_help` 的 **ast-grep 规则主题**来源（现为中文译本，取回时正文里回显出处）。
+- [ast-grep](https://ast-grep.github.io/) (`@ast-grep/*`) - the plugin's AST search and rewrite capabilities are built on it;
+- `dsh-ast-grep` / `dsh-ast-edit-tool` / [`dsh-checkpoint-rewind`](https://github.com/PerryLink/dsh-checkpoint-rewind) - earlier versions provided the AST read-only tool surface, the rewrite tools, and the diff engine, respectively;
+- [`ast-grep-mcp`](https://github.com/ast-grep/ast-grep-mcp) - source of the rule guide for the **`dsh-toolkit-ast-rules` skill** (originally the `## ast-rules` section); it is now an English adaptation that echoes its source at the start of the text.
 
-## 下载器（`lib/download/`）的**设计来源**（未复制代码，仅借鉴模型）
+## **Design sources** of the downloader (`lib/download/`) (no code copied; only the model was borrowed)
 
-本插件的下载器是**自研零依赖实现**；下列项目只用于**借鉴设计与语义**，其代码**没有被复制**。
-若将来移植其中任何代码片段，会在此处补上对应许可证与归属（Apache-2.0/MIT 均允许，需保留声明）。
+This plugin's downloader is a **self-developed, zero-dependency implementation**; the following projects were used only to **borrow design and semantics**, and their code **was not copied**.
+If any code fragments from them are ported in the future, the corresponding license and attribution will be added here (both Apache-2.0 and MIT permit this, provided the notices are retained).
 
-| 项目 | 许可证 | 借鉴了什么 |
+| Project | License | What was borrowed |
 |---|---|---|
-| aria2（https://aria2.github.io/manual/en/html/aria2c.html） | GPLv2 | **只借鉴语义**（GPL 代码不可并入 MIT）：`--split` / `--min-split-size`（小于 2×SIZE 不分片）/ `--max-connection-per-server` / piece 选择器 / `--lowest-speed-limit`（掉慢连接）/ `--checksum` / `--continue` / `--dry-run` / `--remote-time` / 代理与请求头语义 |
-| AB Download Manager（https://github.com/amir1376/ab-download-manager） | **Apache-2.0** | 引擎结构参照：分片与**动态拆分**（`part/PartSplitSupport`）、分片状态持久化（`db/PartListFileStorage`）、稀疏预分配与分片数学（`utils/SparseFile`、`SplitToRange`）、系统代理/PAC（`connection/proxy/*`）、失败模式（`PartTooManyError`/`ServerPartIsNotTheSameAsWeExpect`/`FileChanged`/`NoSpaceInStorage`）；其 CHANGELOG 的实战坑清单见 `docs/DOWNLOAD.md` §4 |
-| bezzad/Downloader（https://github.com/bezzad/Downloader） | MIT | `DownloadPackage` = 保存 **chunk positions** 作为断点状态的思路 |
-| node-downloader-helper（https://www.npmjs.com/package/node-downloader-helper） | MIT | 行为/API 参考（override 策略、progress 事件、`resumeFromFile` 状态对象）；**注意它只做单流**，未集成 |
-| Gopeed（https://github.com/GopeedLab/gopeed） | GPLv3 | 仅了解其多分块引擎思路（不作代码参考） |
+| aria2 (https://aria2.github.io/manual/en/html/aria2c.html) | GPLv2 | **Semantics only** (GPL code cannot be incorporated into MIT): `--split` / `--min-split-size` (no splitting below 2×SIZE) / `--max-connection-per-server` / piece selector / `--lowest-speed-limit` (drop slow connections) / `--checksum` / `--continue` / `--dry-run` / `--remote-time` / proxy and request-header semantics |
+| AB Download Manager (https://github.com/amir1376/ab-download-manager) | **Apache-2.0** | Engine structure reference: chunks and **dynamic splitting** (`part/PartSplitSupport`), chunk state persistence (`db/PartListFileStorage`), sparse preallocation and chunk math (`utils/SparseFile`, `SplitToRange`), system proxy/PAC (`connection/proxy/*`), failure modes (`PartTooManyError`/`ServerPartIsNotTheSameAsWeExpect`/`FileChanged`/`NoSpaceInStorage`); its CHANGELOG's list of real-world pitfalls is in `docs/DOWNLOAD.md` §4 |
+| bezzad/Downloader (https://github.com/bezzad/Downloader) | MIT | `DownloadPackage` = the idea of storing **chunk positions** as the resume state |
+| node-downloader-helper (https://www.npmjs.com/package/node-downloader-helper) | MIT | Behavior/API reference (override strategy, progress events, `resumeFromFile` state object); **note that it is single-stream only**, so it is not integrated |
+| Gopeed (https://github.com/GopeedLab/gopeed) | GPLv3 | Only its multi-chunk engine idea was reviewed (not used as a code reference) |

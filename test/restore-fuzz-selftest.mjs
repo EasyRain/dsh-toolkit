@@ -100,14 +100,14 @@ async function makeSnapshot(tag) {
         const beforePreview = treeFingerprint(ws)
         const preview = String(await restoreTool.execute({ id }, exec))
         ok('R1 默认（只预览）绝不写盘', same(beforePreview, treeFingerprint(ws)))
-        ok('R1 预览给出计划（含将被还原的文件）', /a\.txt/.test(preview) && /(plan|还原|preview)/i.test(preview), preview.split('\n').slice(0, 2).join(' ').slice(0, 80))
+        ok('R1 预览给出计划（含将被还原的文件）', /a\.txt/.test(preview) && /(plan|restore|preview)/i.test(preview), preview.split('\n').slice(0, 2).join(' ').slice(0, 80))
 
         const result = String(await restoreTool.execute({ id, confirm: true }, exec))
         ok('R2 confirm 后 a.txt 回到快照内容', readFileSync(join(ws, 'a.txt'), 'utf8') === 'A1-content', readFileSync(join(ws, 'a.txt'), 'utf8').slice(0, 20))
         ok('R2 快照里存在的 b.txt 被还原', existsSync(join(ws, 'sub', 'b.txt')) && readFileSync(join(ws, 'sub', 'b.txt'), 'utf8') === 'B1-content')
         ok('R2 快照外的 extra.txt 默认不被删（pruneExtra 未开）', existsSync(join(ws, 'extra.txt')))
         ok('R2 只记哈希的 big.bin **不被写**（保持我改后的内容）', readFileSync(join(ws, 'big.bin'), 'utf8').startsWith('BIG-CHANGED-'), readFileSync(join(ws, 'big.bin'), 'utf8').slice(0, 14))
-        ok('R2 报告里如实说明 not-stored（不假装还原了）', /not-stored|hash only|只记哈希/i.test(result), result.split('\n').find((l) => /not-stored|hash/i.test(l))?.trim().slice(0, 70) ?? '(未见说明)')
+        ok('R2 报告里如实说明 not-stored（不假装还原了）', /not-stored|hash[ -]?only/i.test(result), result.split('\n').find((l) => /not-stored|hash/i.test(l))?.trim().slice(0, 70) ?? '(未见说明)')
 
         const diffAfter = String(await diffTool.execute({ id }, exec))
         // 还原后 diff 只应剩"本就无法还原/快照外"的差异（big.bin 只记哈希、extra.txt 是快照外新增），

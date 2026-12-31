@@ -154,8 +154,8 @@ function makeTree(root, { files = 40, weird = true } = {}) {
             try { diffOut = await withTimeout(diffTool.execute({ id }, exec), 30000, 'diff') } catch (e) { diffOut = `ERR ${String(e.message)}` }
             try { restoreOut = await withTimeout(restoreTool.execute({ id, dryRun: true }, exec), 30000, 'restore') } catch (e) { restoreOut = `ERR ${String(e.message)}` }
             ok('I3 列出的快照能被 diff 打开（无代码级缺陷）', !String(diffOut).startsWith('ERR TypeError') && !hasCodeDefect(String(diffOut)), String(diffOut).slice(0, 60).replace(/\n/g, ' '))
-            ok('I3 restore 干跑给出计划（不静默）', /plan|将还原|wrote|dryRun|还原/.test(String(restoreOut)) || String(restoreOut).length > 0, String(restoreOut).slice(0, 70).replace(/\n/g, ' '))
-            ok('list 里能看到刚建的快照', String(listOut).includes(id.slice(0, 12)) || /total|条/.test(String(listOut)), String(listOut).slice(0, 60).replace(/\n/g, ' '))
+            ok('I3 restore 干跑给出计划（不静默）', /plan|preview|wrote|dryRun/.test(String(restoreOut)) || String(restoreOut).length > 0, String(restoreOut).slice(0, 70).replace(/\n/g, ' '))
+            ok('list 里能看到刚建的快照', String(listOut).includes(id.slice(0, 12)) || /total|checkpoints/.test(String(listOut)), String(listOut).slice(0, 60).replace(/\n/g, ' '))
         }
     }
 }
@@ -217,7 +217,7 @@ for (const mode of ['delete', 'grow', 'dir-swap']) {
     try { out = await withTimeout(createTool.execute({ cwd: root, estimate: true }, exec), 30000, 'estimate') }
     catch (e) { out = `ERR ${String(e.message)}` }
     const afterCount = countStore()
-    ok('estimate:true 只估算不落盘', beforeCount === afterCount && /估算|estimate|files/.test(String(out)), `store ${beforeCount} → ${afterCount}`)
+    ok('estimate:true 只估算不落盘', beforeCount === afterCount && /estimate|files/.test(String(out)), `store ${beforeCount} → ${afterCount}`)
 }
 
 // 清场：删掉整个假 home（连同重定向后的快照存储）

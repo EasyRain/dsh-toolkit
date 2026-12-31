@@ -174,7 +174,7 @@ console.log('== 6. engine：忽略 Range ⇒ 明确回退单流；同名拒绝/o
 console.log('== 7. 工具层：探测不落盘 / 前台默认目录 / 结果字段 ==')
 {
     const out = await dl.execute({ url: `${base}/redirect`, probe: true, proxy: 'direct' }, exec)
-    ok('探测报告 Range/大小/结论', /Range 支持 : 是/.test(out) && /6\.0 MB/.test(out) && /结论/.test(out))
+    ok('探测报告 Range/大小/结论', /Range support: yes/.test(out) && /6\.0 MB/.test(out) && /Conclusion/.test(out))
     ok('探测不写任何文件', !existsSync(join(cwd, 'downloads', 'big.bin')))
 
  // ── P0 回归（宿主侧评审在真宿主抓到）──────────────────────────────
@@ -186,14 +186,14 @@ console.log('== 7. 工具层：探测不落盘 / 前台默认目录 / 结果字�
         mkdirSync(probeDir, { recursive: true })
         const dest = join(probeDir, 'should-not-exist.bin')
         const outP = await dl.execute({ action: 'probe', url: `${base}/big.bin`, to: dest, proxy: 'direct' }, exec)
-        ok('action:"probe" 给探测报告（Range/大小/结论）', /Range 支持/.test(outP) && /结论/.test(outP), outP.split('\n')[0]?.slice(0, 50) ?? '')
+        ok('action:"probe" 给探测报告（Range/大小/结论）', /Range support/.test(outP) && /Conclusion/.test(outP), outP.split('\n')[0]?.slice(0, 50) ?? '')
         ok('action:"probe" 绝不落盘（指定 to）', !existsSync(dest) && !existsSync(`${dest}.part`), existsSync(dest) ? '!! 文件被写出了' : '未写盘 ✓')
         // 不给 to：也不能在默认落点 <工作区>/downloads/ 写任何东西
         const execP = { agent: { session: { header: { cwd: probeDir } } } }
         const outP2 = await dl.execute({ action: 'probe', url: `${base}/big.bin`, proxy: 'direct' }, execP)
         ok('action:"probe" 绝不写默认落点 <工作区>/downloads/', !existsSync(join(probeDir, 'downloads')), existsSync(join(probeDir, 'downloads')) ? '!! 默认目录被创建了' : '未创建 ✓')
         const outB = await dl.execute({ url: `${base}/big.bin`, probe: true, proxy: 'direct' }, exec)
-        ok('action:"probe" 与 probe:true 两种写法等价', /Range 支持/.test(outP2) && /Range 支持/.test(outB))
+        ok('action:"probe" 与 probe:true 两种写法等价', /Range support/.test(outP2) && /Range support/.test(outB))
     }
     const out2 = await dl.execute({ url: `${base}/big.bin`, proxy: 'direct', threads: 4, sha256: wantHash }, exec)
     const target = join(cwd, 'downloads', 'big.bin')
@@ -201,7 +201,7 @@ console.log('== 7. 工具层：探测不落盘 / 前台默认目录 / 结果字�
     ok('结果报告 sha256/线程/分片', /sha256 [0-9a-f]{64}/.test(out2) && /threads=4/.test(out2))
     let dup = null
     try { await dl.execute({ url: `${base}/big.bin`, proxy: 'direct' }, exec) } catch (e) { dup = e.message }
-    ok('同名默认拒绝并给三条出路', dup !== null && /overwrite:true/.test(dup) && /续传/.test(dup))
+    ok('同名默认拒绝并给三条出路', dup !== null && /overwrite:true/.test(dup) && /resume/i.test(dup))
 }
 
 console.log('== 8. 工具层：后台任务 → 状态 → 取消（保留 .part）→ 续传 ==')
@@ -219,7 +219,7 @@ console.log('== 8. 工具层：后台任务 → 状态 → 取消（保留 .part
     const cancelled = /cancelled/.test(stOut2)
     // 两种合法结局：① 取消成功（.part 保留，可续）② 取消时刚好下完（文件完整）
     if (cancelled) {
-        ok('取消后 .part 保留（可续）', existsSync(`${to}.part`) && /续传/.test(ccOut))
+        ok('取消后 .part 保留（可续）', existsSync(`${to}.part`) && /resume/i.test(ccOut))
         ok('取消后状态为 cancelled', true)
         slowMode = false
         const r = await dl.execute({ url: `${base}/big.bin`, to, proxy: 'direct', threads: 4, sha256: wantHash }, exec)
@@ -228,7 +228,7 @@ console.log('== 8. 工具层：后台任务 → 状态 → 取消（保留 .part
     else {
         // 下得太快没赶上取消：这也说明取消路径本身没把状态搞坏（状态应是 done）
         ok('取消窗口内已完成 ⇒ 状态为 done 且文件完整', /done/.test(stOut2) && readFileSync(to).equals(body), (stOut2.split('\n').find((l) => / done /.test(l)) ?? '').trim().slice(0, 60))
-        ok('取消一个已完成任务给出友好提示', /已经完成/.test(ccOut))
+        ok('取消一个已完成任务给出友好提示', /already done/.test(ccOut))
         slowMode = false
     }
 }
@@ -252,9 +252,9 @@ console.log('== 8b. 回归：目标不在默认 downloads/ 下时，status/cance
         ok('状态写在 <工作区>/downloads/.dsh-downloads 里', existsSync(join(cwd, 'downloads', '.dsh-downloads', `${customId}.json`)))
         ok('**目标目录里没有 .dsh-downloads**（用户报的隐患）', !existsSync(join(customDir, '.dsh-downloads')))
         const stOut = await st.execute({ id: customId }, exec)
-        ok('status 按 id 能找到它（而不是"没有后台下载任务"）', !/没有后台下载任务/.test(stOut) && stOut.includes(customId), (stOut.split('\n')[0] ?? '').trim().slice(0, 70))
+        ok('status 按 id 能找到它（而不是"没有后台下载任务"）', !/No background download jobs/.test(stOut) && stOut.includes(customId), (stOut.split('\n')[0] ?? '').trim().slice(0, 70))
         const cancelOut = await st.execute({ id: customId }, exec).then(() => cc.execute({ id: customId, deletePart: true }, exec))
-        ok('cancel 也能作用到它（按 id）', /取消|cancelled/.test(cancelOut), String(cancelOut).split('\n')[0]?.trim().slice(0, 60) ?? '')
+        ok('cancel 也能作用到它（按 id）', /cancelled/.test(cancelOut), String(cancelOut).split('\n')[0]?.trim().slice(0, 60) ?? '')
     }
     // ③ 旧版残留自动退休：在目标目录旁造一个"已完成"的旧格式记录 ⇒ 带 to 调一次（start 或 status 都行）
     //    就该被清掉、目录也删掉。注意**要带 to**：候选集 = 主目录 + 索引目录 + 显式 to 的目录，
@@ -282,7 +282,7 @@ console.log('== 8c. 后台下载同时登记成宿主 job（UI 可见 / 可停�
     ok('后台下载登记了宿主 job', captured !== null && captured.kind === 'download', JSON.stringify(captured?.kind))
     ok('job 标签带文件名', /job-host\.bin/.test(String(captured?.label ?? '')), String(captured?.label))
     ok('job 的 owner 是 session id 字符串（UI 才能单独停止）', captured?.owner === 'sess-dl-1', JSON.stringify(captured?.owner))
-    ok('回执里提到可在「后台任务」停止', /后台任务/.test(out) && /download-job-1/.test(out), out.split('\n').slice(0, 3).join(' | ').slice(0, 120))
+    ok('回执里提到可在「后台任务」停止', /background jobs/.test(out) && /download-job-1/.test(out), out.split('\n').slice(0, 3).join(' | ').slice(0, 120))
     const run = captured.run({ id: 'download-job-1', append() {}, updateProgress() {} })
     // 进度环必须是**追加式**：宿主的 read(offset) 按偏移取增量，覆盖式写入会让环停在第一行
     // （实测症状：完成通知里的 Output 永远是 "0% 0.0 MB/… downloading"）。
@@ -311,13 +311,13 @@ console.log('== 9. 工具层：状态列表 / 参数校验 / 坏代理 ==')
     ok('状态列表不含幽灵任务（不把 spec.json 当任务）', /total: \d+ job\(s\)/.test(listOut) && (/(done|cancelled|downloading)/.test(listOut)), (listOut.split('\n')[1] ?? '').slice(0, 50))
     let noJob = null
     try { await cc.execute({ id: 'dl-nope' }, exec) } catch (e) { noJob = e.message }
-    ok('取消不存在的任务明确报错', noJob !== null && /没找到任务/.test(noJob))
+    ok('取消不存在的任务明确报错', noJob !== null && /No job found/.test(noJob))
     let badUrl = null
     try { await dl.execute({ url: 'ftp://x/y' }, exec) } catch (e) { badUrl = e.message }
     ok('非 http(s) 链接被拒', badUrl !== null && /http\(s\)/.test(badUrl))
     let badProxy = null
     try { await dl.execute({ url: `${base}/big.bin`, proxy: 'http://127.0.0.1:9', probe: true }, exec) } catch (e) { badProxy = e.message }
-    ok('代理不可达明确报错（不静默直连）', badProxy !== null && /代理连不上/.test(badProxy))
+    ok('代理不可达明确报错（不静默直连）', badProxy !== null && /proxy unreachable/.test(badProxy))
 }
 
 console.log('== 10. 自动线程决策（planThreads）+ 工具层自动/手动 ==')
@@ -349,14 +349,14 @@ console.log('== 10. 自动线程决策（planThreads）+ 工具层自动/手动 
 
     // 工具层：不给 threads ⇒ auto（小文件单流 / 大文件多线程）；给了 ⇒ 手动
     const small = await dl.execute({ url: `${base}/big.bin`, to: join(cwd, 'downloads', 'small-auto.bin'), proxy: 'direct', threads: undefined }, exec)
-    ok('工具层 auto 给出 threads=auto→N 与理由', /threads=auto→\d+（.+）/.test(small), (small.split('\n')[1] ?? '').trim().slice(0, 80))
+    ok('工具层 auto 给出 threads=auto→N 与理由', /threads=auto→\d+ \(.+\)/.test(small), (small.split('\n')[1] ?? '').trim().slice(0, 80))
     const manual = await dl.execute({ url: `${base}/big.bin`, to: join(cwd, 'downloads', 'manual.bin'), proxy: 'direct', threads: 2 }, exec)
-    ok('未给 sha256 ⇒ 结果主动提示（fuzz 审计结论落地）', /提示：未给 sha256/.test(small), (small.split('\n').find((l) => l.includes('提示')) ?? '(无)').trim().slice(0, 60))
+    ok('未给 sha256 ⇒ 结果主动提示（fuzz 审计结论落地）', /Note: no sha256 given/.test(small), (small.split('\n').find((l) => l.includes('Note: no sha256')) ?? '(无)').trim().slice(0, 60))
     ok('给了 sha256 ⇒ 不再啰嗦提示', await (async () => {
         const withSha = await dl.execute({ url: `${base}/big.bin`, to: join(cwd, 'downloads', 'with-sha.bin'), proxy: 'direct', threads: 2, sha256: wantHash }, exec)
-        return !/提示：未给 sha256/.test(withSha)
+        return !/Note: no sha256 given/.test(withSha)
     })())
-    ok('工具层手动 threads=2 被标为手动', /threads=2（手动）/.test(manual), (manual.split('\n')[1] ?? '').trim().slice(0, 80))
+    ok('工具层手动 threads=2 被标为手动', /threads=2 \(manual\)/.test(manual), (manual.split('\n')[1] ?? '').trim().slice(0, 80))
 }
 
 console.log('== 12. 收尾加速（模拟"其他连接结束后剩下的连接不提速"）==')
@@ -565,7 +565,7 @@ console.log('== 15. 站点拒绝多线程（并发时 429 + Retry-After）⇒ �
     const okSecond = err4b === null && existsSync(join(cwd, 'downloads', 'rejects2.bin')) && readFileSync(join(cwd, 'downloads', 'rejects2.bin')).equals(body4)
     console.log(`    第二次：降并发 ${r4b?.downgrades ?? 0} 次、实际 ${r4b?.threads ?? -1} 条、新增被拒 ${rejects - rejectsBefore} 次、内容一致=${okSecond}`)
     // 要保证的是"**记住的上限生效**"：从上限定步、零降档、零新增拒绝（服务器若不反对，之后允许向上试探）
-    ok('同主机第二次从"记住的上限"起步（日志可见）且不再挨拒绝', okSecond && (r4b?.downgrades ?? 0) === 0 && rejects - rejectsBefore === 0 && logs4b.some((m) => /上次实测最多 .* 条并发连接/.test(m)), `downgrades=${r4b?.downgrades ?? 0} 新增被拒=${rejects - rejectsBefore}`)
+    ok('同主机第二次从"记住的上限"起步（日志可见）且不再挨拒绝', okSecond && (r4b?.downgrades ?? 0) === 0 && rejects - rejectsBefore === 0 && logs4b.some((m) => /allowed at most \d+ concurrent connections/.test(m)), `downgrades=${r4b?.downgrades ?? 0} 新增被拒=${rejects - rejectsBefore}`)
     s4.close()
 }
 
@@ -576,30 +576,30 @@ console.log('== 16. 失败诊断（DNS 污染 / 连不上 / TLS 重置 / 代理�
     ok('DNS 解析失败被识别', classifyNetError(mk('ENOTFOUND', 'getaddrinfo ENOTFOUND github.com')).kind === 'dns')
     ok('连不上/超时被识别', classifyNetError(mk('ETIMEDOUT', 'connect ETIMEDOUT 1.2.3.4:443')).kind === 'connect')
     ok('TLS 被重置被识别', classifyNetError(mk('ECONNRESET', 'socket hang up')).kind === 'tls')
-    ok('代理自身问题被识别', classifyNetError(mk('', '代理拒绝 CONNECT x：HTTP 407（代理要认证）'), { proxyKind: 'http' }).kind === 'proxy')
+    ok('代理自身问题被识别', classifyNetError(mk('', 'proxy rejected CONNECT x: HTTP 407 (proxy requires authentication)'), { proxyKind: 'http' }).kind === 'proxy')
     const dnsNoProxy = diagnoseNetError(mk('ENOTFOUND', 'getaddrinfo ENOTFOUND github.com'), { proxyKind: 'none', url: 'https://github.com/a/b' }).join('\n')
-    ok('DNS 失败且无代理 ⇒ 指向系统代理/TUN', /DNS 污染/.test(dnsNoProxy) && /系统代理/.test(dnsNoProxy))
-    ok('DNS 失败且无代理 ⇒ 点明"代理在跑但没设系统代理"时必须显式传地址', /显式传地址/.test(dnsNoProxy))
-    const dnsProxy = diagnoseNetError(mk('EAI_AGAIN', 'x'), { proxyKind: 'http', proxySource: 'PAC (PROXY 字面量)', url: 'https://github.com/a/b' }).join('\n')
-    ok('DNS 失败但代理已启用 ⇒ 提示换节点（不误导去开代理）', /代理已启用/.test(dnsProxy) && /换/.test(dnsProxy))
+    ok('DNS 失败且无代理 ⇒ 指向系统代理/TUN', /DNS poisoning/.test(dnsNoProxy) && /system proxy/.test(dnsNoProxy))
+    ok('DNS 失败且无代理 ⇒ 点明"代理在跑但没设系统代理"时必须显式传地址', /pass the address explicitly/.test(dnsNoProxy))
+    const dnsProxy = diagnoseNetError(mk('EAI_AGAIN', 'x'), { proxyKind: 'http', proxySource: 'PAC (PROXY literal)', url: 'https://github.com/a/b' }).join('\n')
+    ok('DNS 失败但代理已启用 ⇒ 提示换节点（不误导去开代理）', /proxy is enabled/.test(dnsProxy) && /another/.test(dnsProxy))
     const connNoProxy = diagnoseNetError(mk('ETIMEDOUT', 'connect ETIMEDOUT'), { proxyKind: 'none', url: 'https://x/y' }).join('\n')
  // 改：以前这句只给 `proxy:"http://…"` 例子，现在**首推“别传 proxy / 用 auto”** —— 本机实测
     // `proxy:'direct'` 在 HF/GitHub 上必超时，而 auto（跟着系统代理/PAC）能通；只有 LAN 地址才用 direct。
-    ok('连不上且无代理 ⇒ 首推“改传 auto / 省略 proxy”，并承认“确知可直连时 direct 本就没错”', /proxy:"auto"/.test(connNoProxy) && /省略 proxy/.test(connNoProxy) && /确知/.test(connNoProxy))
+    ok('连不上且无代理 ⇒ 首推“改传 auto / 省略 proxy”，并承认“确知可直连时 direct 本就没错”', /proxy:"auto"/.test(connNoProxy) && /omit `proxy`/.test(connNoProxy) && /know/.test(connNoProxy))
     // 真实场景：代理软件在跑、但用户**关掉了系统代理**（例如后台有别的任务）⇒ auto 探测不到它，
     // 此时"改传 auto"是**循环建议**（auto 本来就是直连）⇒ 必须点明显式传地址这条路。
-    ok('连不上且无代理 ⇒ 指出“代理在跑但没设系统代理”要**显式传地址**', /没设「系统代理」/.test(connNoProxy) && /127\.0\.0\.1:7890/.test(connNoProxy))
+    ok('连不上且无代理 ⇒ 指出“代理在跑但没设系统代理”要**显式传地址**', /system proxy" is off/.test(connNoProxy) && /127\.0\.0\.1:7890/.test(connNoProxy))
     // 归一化回归：调用方可能把**原始选项**（direct / 历史别名 none、off）当 proxyKind 传进来，
     // 三种都必须走"无代理/直连"分支（否则会误报"代理已启用却解析失败"）。
     const mkTimeout = () => mk('ETIMEDOUT', 'connect ETIMEDOUT')
     const rawDirect = diagnoseNetError(mkTimeout(), { proxyKind: 'direct', url: 'https://x/y' }).join('\n')
     const rawNone = diagnoseNetError(mkTimeout(), { proxyKind: 'none', url: 'https://x/y' }).join('\n')
     const rawOff = diagnoseNetError(mkTimeout(), { proxyKind: 'off', url: 'https://x/y' }).join('\n')
-    ok('proxyKind 传原始选项（direct / none / off）都识别为直连分支', rawDirect === rawNone && rawNone === rawOff && /省略 proxy/.test(rawDirect))
-    ok('proxyKind 传真实代理地址时仍走"代理已启用"分支', /代理已启用/.test(diagnoseNetError(mkTimeout(), { proxyKind: 'http', url: 'https://x/y' }).join('\n')))
+    ok('proxyKind 传原始选项（direct / none / off）都识别为直连分支', rawDirect === rawNone && rawNone === rawOff && /omit `proxy`/.test(rawDirect))
+    ok('proxyKind 传真实代理地址时仍走"代理已启用"分支', /proxy is enabled/.test(diagnoseNetError(mkTimeout(), { proxyKind: 'http', url: 'https://x/y' }).join('\n')))
  // 回归（真事故）：超时文案是**中文**，以前分类器只认英文 timeout ⇒ 掉 unknown ⇒ 一句出路都没有。
     ok('中文超时文案也被识别为“连不上”', classifyNetError(mk('', '请求超时（30000 ms 内没有完成）')).kind === 'connect')
-    ok('未归类错误也给出路（不再只有一句超时）', diagnoseNetError(mk('', '某种没见过的错误'), { proxyKind: 'none', url: 'https://x/y' }).join('\n').includes('出路：'))
+    ok('未归类错误也给出路（不再只有一句超时）', diagnoseNetError(mk('', '某种没见过的错误'), { proxyKind: 'none', url: 'https://x/y' }).join('\n').includes('Next step:'))
 
     // 端到端：`.invalid` 永不解析 ⇒ 工具层要把诊断附在错误里（而不是只抛一句 fetch failed）
     const dlx = tools.find((t) => t.name === 'download')
@@ -608,7 +608,7 @@ console.log('== 16. 失败诊断（DNS 污染 / 连不上 / TLS 重置 / 代理�
         await dlx.execute({ url: 'https://no-such-host-xyz.invalid/file.bin', probe: true, proxy: 'direct', timeoutMs: 5000 }, exec)
     }
     catch (error) { errText = error instanceof Error ? error.message : String(error) }
-    ok('真实的解析失败会带上诊断与出路', /诊断：/.test(errText) && /出路：/.test(errText), errText.split('\n').slice(0, 2).join(' ').slice(0, 100))
+    ok('真实的解析失败会带上诊断与出路', /Diagnosis:/.test(errText) && /Next step:/.test(errText), errText.split('\n').slice(0, 2).join(' ').slice(0, 100))
 }
 
 console.log('== 11. 依赖与代理探测的纯函数 ==')
@@ -660,7 +660,7 @@ console.log('== 17. auto 跟随系统代理（不按域名自作聪明）+ 显�
     const ruleCwd = mkdtempSync(join(tmpdir(), 'direct-alias-'))
     const dlx2 = tools.find((t) => t.name === 'download')
     const out = await dlx2.execute({ url: `http://127.0.0.1:${srv.address().port}/f.txt`, to: join(ruleCwd, 'f.txt'), proxy: 'direct' }, { agent: { session: { header: { cwd: ruleCwd } } } })
-    ok('工具层显式 direct ⇒ 结果里写明"直连"', /代理 直连/.test(out), out.split('\n').filter((l) => /代理/.test(l))[0]?.trim().slice(0, 80) ?? '(无)')
+    ok('工具层显式 direct ⇒ 结果里写明"直连"', /Proxy: direct/.test(out), out.split('\n').filter((l) => /Proxy/.test(l))[0]?.trim().slice(0, 80) ?? '(无)')
     srv.close()
 }
 
@@ -693,7 +693,7 @@ console.log('== 18. 重定向安全：跨站剥离 Cookie/Authorization，同站
     ok('跨站重定向：Cookie 不被带过去', got1.cookie === undefined, String(got1.cookie ?? '(无)'))
     ok('跨站重定向：Authorization 不被带过去', got1.auth === undefined, String(got1.auth ?? '(无)'))
     ok('跨站重定向：非敏感头仍保留（UA/Referer）', got1.ua === 'dsh-test' && got1.referer === 'https://ref.example/')
-    ok('跨站重定向：结果里说明剥离了哪些头', /已剥离敏感头/.test(String(r1.strippedNote)) && /cookie/i.test(String(r1.strippedNote)), String(r1.strippedNote ?? '').slice(0, 70))
+    ok('跨站重定向：结果里说明剥离了哪些头', /stripped sensitive headers/.test(String(r1.strippedNote)) && /cookie/i.test(String(r1.strippedNote)), String(r1.strippedNote ?? '').slice(0, 70))
     cross.close()
 
     // 同站（同主机、不同端口）⇒ 必须保留（很多站点靠 Cookie 才给下）
@@ -729,7 +729,7 @@ console.log('== 18. 重定向安全：跨站剥离 Cookie/Authorization，同站
     let bfsErr = null
     try { await downloadFile({ url: `${base}/unknown.bin`, to: to2, proxy: 'direct', expectedBytes: SIZE + 1, log: () => {} }) }
     catch (error) { bfsErr = error }
-    ok('未知大小：expectedBytes 事后核对并报错', bfsErr !== null && /实际收到/.test(String(bfsErr.message)), String(bfsErr?.message ?? '').slice(0, 60))
+    ok('未知大小：expectedBytes 事后核对并报错', bfsErr !== null && /received/.test(String(bfsErr.message)), String(bfsErr?.message ?? '').slice(0, 60))
     ok('未知大小：核对失败时 .part 保留（不是静默成功）', existsSync(`${to2}.part`))
     // ④ 不能续传：残留 .part 会被丢掉、从头下（绝不把旧字节接上）
     const res2 = await downloadFile({ url: `${base}/unknown.bin`, to: to2, proxy: 'direct', overwrite: true, expectedSha256: wantHash, log: () => {} })

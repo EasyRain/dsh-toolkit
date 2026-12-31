@@ -204,12 +204,22 @@ console.log('== real entry: six sections register through ONE apply() ==')
     ok('真入口可加载', entry !== null, usedEntry.includes('node_modules') ? '安装副本' : '源树')
     const got = []
     const cmds = []
-    const reg = { register: (t) => got.push(t), }
+    const reg = { register: (t) => got.push(t), getAll: () => got }
+    const commandsService = { register: (c) => cmds.push(c) }
+    let routingText = null
+    const systemPromptService = {
+        section: (spec) => {
+            routingText = typeof spec.text === 'function' ? spec.text : () => String(spec.text ?? '')
+            return () => {}
+        },
+    }
     const ctxE = {
         tools: reg,
-        get: (n) => (n === 'tools' ? reg : n === 'commands' ? { register: (c) => cmds.push(c) } : undefined),
+        commands: commandsService,
+        systemPrompt: systemPromptService,
+        get: (n) => (n === 'tools' ? reg : n === 'commands' ? commandsService : n === 'systemPrompt' ? systemPromptService : undefined),
         on: () => () => {},
-        effect: () => {},
+        effect: (fn) => { try { return fn() } catch { return undefined } },
         logger: { warn: () => {} },
         inject: (deps, cb) => { try { cb(ctxE) } catch { /* 可选服务 */ } },
     }
@@ -217,12 +227,24 @@ console.log('== real entry: six sections register through ONE apply() ==')
     const names = got.map((t) => t.name)
  // 工具面收敛：download 3→1、checkpoint 7→1 ⇒ 无外部依赖的工具从 19 降到 11
     const depFree = ['download', 'table_diff', 'table_peek', 'session_list', 'session_read', 'session_diff', 'session_export',
-        'checkpoint', 'toolkit_help']
+        'checkpoint', 'toolkit_check']
     ok('无外部依赖的各族 + 帮助全部注册（9 个）', depFree.every((n) => names.includes(n)), `${names.length} 个`)
     const expectedTools = 14
     if (names.length === expectedTools) ok(`安装副本下 ${expectedTools} 个工具全注册（含 AST 族与 file）`, ['ast_search', 'ast_edit', 'ast_dump_tree', 'ast_test_rule', 'file'].every((n) => names.includes(n)))
     else ok(`源树下 AST 族按设计被隔离（${names.length} 个工具；缺的正是需要 @ast-grep/napi 的那 4 个（+ session 合并后总数更少））`, names.length === 9 && !names.includes('ast_edit'))
     ok('名字无重复', new Set(names).size === names.length)
+    const checkTool = got.find((t) => t.name === 'toolkit_check')
+    let statusReport = ''
+    try { statusReport = await checkTool.execute({}, {}) } catch (error) { statusReport = `ERROR ${error instanceof Error ? error.message : String(error)}` }
+    ok('toolkit_check reports the actual registered tools', statusReport.includes(`tools: ${names.length}/14 registered`), statusReport.split('\n').slice(1, 3).join(' / '))
+    ok('toolkit_check reports registered slash commands', /Commands: \/checkpoint, \/rewind — 2\/2 registered/.test(statusReport), statusReport.split('\n').find((l) => l.startsWith('Commands:')))
+    ok('toolkit_check reports skills unavailable in this fake host', /dsh-toolkit \(NOT registered/.test(statusReport), statusReport.split('\n').find((l) => l.startsWith('Skills:')))
+    ok('toolkit_help is gone from the registry', !names.includes('toolkit_help') && checkTool !== undefined)
+    const routingOut = routingText === null ? '' : String(routingText())
+    ok('routing section registers and advertises the mounted tools', routingOut.startsWith('## dsh-toolkit') && routingOut.includes('table_diff') && routingOut.includes('checkpoint') && routingOut.includes('download'), routingOut.slice(0, 80))
+    ok('routing advertises toolkit_check', routingOut.includes('toolkit_check'))
+    ok('routing only advertises mounted families', names.includes('ast_edit') === routingOut.includes('ast_edit'), `ast_edit mounted=${names.includes('ast_edit')}`)
+    ok('routing is English and never mentions the removed help tool', !/[\u3400-\u9fff]/.test(routingOut) && !routingOut.includes('toolkit_help'))
     ok('每个工具都有 description(>20) 与 parameters/output', got.every((t) => typeof t.description === 'string' && t.description.length > 20 && t.parameters && t.output))
     // 形状契约：真 defineTool 下 parameters 是字段映射；兜底分支会翻译成 JSON Schema。两者都不该是"裸对象无 type"。
     const shapes = got.map((t) => (t.parameters?.type === 'object' ? 'jsonschema' : 'fieldmap'))
@@ -233,7 +255,7 @@ console.log('== real entry: six sections register through ONE apply() ==')
     ok('入口把 defineTool 用的是哪支暴露出来（deps.defineToolKind）', ['real', 'fallback'].includes((await import('../lib/deps.js')).defineToolKind))
     // 结构护栏：入口**不得**静态 import 功能段（那会让任一深层依赖坏掉 = 20 工具全没，审计 A-1）
     const entrySrc = readFileSync(new URL('../lib/index.js', import.meta.url), 'utf8')
-    const staticSectionImports = [...entrySrc.matchAll(/^import .* from '\.\/(search|session|checkpoint|tablediff|help|ast\/edit)\.?[^']*'/gm)].map((m) => m[0])
+    const staticSectionImports = [...entrySrc.matchAll(/^import .* from '\.\/(search|session|checkpoint|tablediff|check|ast\/edit)\.?[^']*'/gm)].map((m) => m[0])
     ok('入口没有静态 import 功能段（改为段内 await import）', staticSectionImports.length === 0, staticSectionImports.join(' | '))
     ok('入口里有 6 处 await import(...)（分段加载）', (entrySrc.match(/await import\('\.\//g) ?? []).length >= 6, String((entrySrc.match(/await import\('\.\//g) ?? []).length))
 }

@@ -63,7 +63,7 @@ console.log('== 4. 大窗口退化（不爆内存） ==')
     ok('退化路径先全删后全加（截断时仍能看到删除段）', t.includes('-old-0'), t.split('\n')[3]?.slice(0, 30) ?? '')
     const tBig = unifiedDiffLines(a.slice(0, 40), b.slice(0, 40), { maxLines: 200 })
     ok('窗口较小时两侧都出现', tBig.includes('-old-0') && tBig.includes('+new-0'))
-    ok('超限有说明行', /未展示/.test(t), t.split('\n').pop()?.slice(0, 50) ?? '')
+    ok('超限有说明行', /more lines not shown/.test(t), t.split('\n').pop()?.slice(0, 50) ?? '')
 }
 {
     // 中间窗口不大时走 DP：3000 行里只改 1 行，必须精确
@@ -79,7 +79,7 @@ console.log('== 5. maxLines 截断与提示 ==')
     const b = a.map((x) => `${x}!`)
     const t = unifiedDiffLines(a, b, { maxLines: 30 })
     ok('不超过 maxLines + 1 行提示', t.split('\n').length <= 31, `${t.split('\n').length} 行`)
-    ok('附截断提示', /另有 \d+ 行未展示/.test(t), t.split('\n').pop()?.slice(0, 44) ?? '')
+    ok('附截断提示', /… \d+ more lines not shown/.test(t), t.split('\n').pop()?.slice(0, 44) ?? '')
     ok('不传 maxLines 时不截断', unifiedDiffLines(['a'], ['b']).split('\n').length > 0)
 }
 

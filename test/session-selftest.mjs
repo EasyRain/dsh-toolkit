@@ -78,7 +78,7 @@ else {
     try {
         const peeked = await peek.execute({ session: sid, tail: 5, width: 120 })
         console.log(peeked.split('\n').map((x) => '  ' + x).join('\n'))
-        ok('session_peek 有输出且不是错误', peeked.trim().length > 0 && !/不存在|not found/i.test(peeked), `${peeked.length} 字符`)
+        ok('session_peek 有输出且不是错误', peeked.trim().length > 0 && !/not found|does not exist/i.test(peeked), `${peeked.length} 字符`)
     }
     catch (error) { ok('session_peek 可用', false, String(error instanceof Error ? error.message : error).slice(0, 80)) }
 
@@ -105,11 +105,11 @@ else {
     try {
         const catOut = await cat.execute({ session: sid, limit: 5 })
         console.log(catOut.split('\n').slice(0, 12).map((x) => '  ' + x).join('\n'))
-        ok('session_catalog 报出 catalog 计数行', /subagent\/catalog \d+ 条/.test(catOut) || /没有 subagent/.test(catOut), catOut.split('\n')[1]?.slice(0, 60))
+        ok('session_catalog 报出 catalog 计数行', /subagent\/catalog: \d+/.test(catOut) || /no subagent\/\* registration/.test(catOut), catOut.split('\n')[1]?.slice(0, 60))
         // 真实形状是"一条事件一个 child" ⇒ 不该出现"认不出 childId"（那是把快照数组当形状的老脚本会犯的错）
-        ok('session_catalog 不出现"认不出 childId"', !/认不出 childId/.test(catOut))
+        ok('session_catalog 不出现"认不出 childId"', !/without a recognizable childId/.test(catOut))
         if (/subagent\/catalog [1-9]/.test(catOut)) {
-            ok('session_catalog 给出 childId 表头 + 汇总行', /childId\s+mode/.test(catOut) && /汇总：child \d+ 个/.test(catOut), (catOut.split('\n').find((x) => x.includes('汇总：')) ?? '').slice(0, 70))
+            ok('session_catalog 给出 childId 表头 + 汇总行', /childId\s+mode/.test(catOut) && /summary: \d+ child/.test(catOut), (catOut.split('\n').find((x) => x.includes('summary:')) ?? '').slice(0, 70))
         }
         else skip('session_catalog 的表格断言', '该会话没有 catalog 登记（属于正常情况）')
     }

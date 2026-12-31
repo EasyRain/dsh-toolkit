@@ -1,19 +1,17 @@
 /**
- * 文档声称 ↔ 实际行为 的自动核对：node test/docs-claims-selftest.mjs
+ * Documented claims <-> actual behavior: node test/docs-claims-selftest.mjs
  *
- * 为什么需要它：`docs/TOOLKIT.md` 是**手写**的（给 agent 按需读），代码一改文档就可能**撒谎**。
- * 就抓到一个：文档还写着"二进制按 `DSH_AST_GREP_BINARY` 探测"，而进程内 NAPI 引擎
- * 里根本没有二进制这回事了。本文件把"可机械核对"的声称全部变成断言：
+ * `docs/TOOLKIT.md` is hand-written (now delivered as host skills) and can drift from the code.
+ * This check turns mechanically verifiable claims into assertions:
  *
- *  A. 工具清单：文档里提到的工具必须真的注册；注册的工具必须在文档里被提到
- *  B. 主题清单：`toolkit_help` / `ast_grep_help` 的主题与文档一致
- *  C. 参数名：文档里引用的参数必须真的存在于对应工具的 schema
- *  D. 数字：文档写的上限/默认值必须与代码常量一致
- *  E. 已移除的东西不得再出现在文档里（二进制探测、已删的许可文件、已删的上游文件）
- *  F. 文档引用的**输出原文**必须真的在代码里（改文案不改文档 ⇒ 这里会红）
- *  G. README 里的自测份数/徽章必须与实际文件数一致
- *
- * 零依赖：只做文本与注册表核对，不需要 @ast-grep/napi。
+ *  A. Tool list: tools named in the docs are registered; registered tools are documented
+ *  B. Rule guide: topic table, docs and the ast-rules skill agree
+ *  C. Parameter names quoted in the docs exist in the implementation
+ *  D. Numbers in the docs match code constants
+ *  E. Removed things no longer appear in the docs
+ *  F. Output phrases quoted by the docs exist in the code
+ *  G. README test counts and badges match the number of self-test files
+ *  H. Schema size numbers in schema-measurement.md match docs/schema-baseline.json
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -25,13 +23,9 @@ const PKG = new URL('..', here)
 let failures = 0
 const ok = (label, cond, extra = '') => { if (!cond) failures++; console.log(`  ${cond ? 'PASS' : 'FAIL'}  ${label}${extra ? `  ${extra}` : ''}`) }
 const read = (rel) => readFileSync(new URL(rel, PKG), 'utf8')
-const readInstalled = (rel) => {
-    try { return readFileSync(join(homedir(), '.dsh/profiles/desktop/node_modules/dsh-toolkit', rel), 'utf8') }
-    catch { return '' }
-}
 
 const DOC = read('docs/TOOLKIT.md')
-const DOC_SELF = DOC.split('## ast-rules')[0] // 只看我们自己写的那部分（ast-rules 是上游译文）
+const DOC_SELF = DOC.split('## ast-rules')[0] // only our own guide; ast-rules is the adapted upstream section
 const code = {
     search: read('lib/search.js'),
     edit: read('lib/ast/edit.js'),
@@ -41,13 +35,14 @@ const code = {
     tablediff: read('lib/tablediff/index.js'),
     adapters: read('lib/tablediff/adapters.js'),
     entry: read('lib/index.js'),
-    help: read('lib/help/index.js'),
+    check: read('lib/check/index.js'),
+    skills: read('lib/skills.js'),
     topics: read('lib/ast/help-topics.js'),
 }
 const ALL_CODE = Object.values(code).join('\n')
 
-console.log('== A. 工具清单 ==')
-// 从安装副本取真实注册的工具（依赖可解析）；取不到就退回源码树（仅能拿到名字）
+console.log('== A. tool list ==')
+// Take the registered tools from the installed copy (dependencies resolve); fall back to skip.
 let registered = []
 try {
     const mod = await import(pathToFileURL(join(homedir(), '.dsh/profiles/desktop/node_modules/dsh-toolkit/lib/index.js')).href)
@@ -57,58 +52,52 @@ try {
         tools: registry,
         get(name) { return name === 'tools' ? registry : name === 'commands' ? { register: () => {} } : undefined },
         logger: { warn: () => {} }, on: () => {}, effect: () => {},
-        inject: (_deps, cb) => { try { cb(ctx) } catch { /* 可选服务缺失 */ } },
+        inject: (_deps, cb) => { try { cb(ctx) } catch { /* optional services missing */ } },
     }
     await mod.apply(ctx, {})
     registered = captured.map((t) => t.name)
-} catch { /* 副本不可用 */ }
+} catch { /* install copy unavailable */ }
 if (registered.length === 0) {
-    console.log('  SKIP: 安装副本不可用，工具清单核对跳过（源码树跑不了宿主注册）')
+    console.log('  SKIP: install copy unavailable; tool-list checks skipped (the source tree cannot register for the host)')
 } else {
     const docTools = [...new Set([...DOC.matchAll(/`((?:table|ast|session|checkpoint|toolkit)_[a-z_]+)`/g)].map((m) => m[1]))]
     const phantom = docTools.filter((t) => !registered.includes(t))
-    ok('文档提到的工具都真实存在', phantom.length === 0, phantom.join(',') || `${docTools.length} 个都认`)
+    ok('every tool named in the docs exists', phantom.length === 0, phantom.join(',') || `${docTools.length} all known`)
     const undocumented = registered.filter((t) => !DOC.includes(t))
-    ok('注册的工具都在文档里出现过', undocumented.length === 0, undocumented.join(',') || `${registered.length} 个都有`)
-    ok('文档说"六族 14 个工具"，实际也是 14（已移除 bash/shell 族）', /六族 14 个工具/.test(DOC) && registered.length === 14, `实际 ${registered.length}`)
-    // 按"族"显式列名（AST 族里 ast_dump_tree / ast_test_rule 没有 ast_ 前缀，不能按前缀数）
+    ok('every registered tool appears in the docs', undocumented.length === 0, undocumented.join(',') || `${registered.length} all documented`)
+    ok('docs claim 14 tools, and 14 are registered (the bash/shell family is gone)', /14 tools in total/.test(DOC) && registered.length === 14, `actual ${registered.length}`)
     const families = {
         ast: ['ast_search', 'ast_dump_tree', 'ast_test_rule', 'ast_edit'],
-        session: ['session_list', 'session_read', 'session_diff', 'session_export'],   // 成对合并：6 -> 4
-        checkpoint: ['checkpoint'],   // 工具面收敛：7 个动词合并成 action 驱动的一个工具
+        session: ['session_list', 'session_read', 'session_diff', 'session_export'],
+        checkpoint: ['checkpoint'],
         table: ['table_diff', 'table_peek'],
-        download: ['download'],       // 同上：3 -> 1
-        file: ['file'],               // 文件读写（编码探测 + revision CAS）
+        download: ['download'],
+        file: ['file'],
     }
-    const familyClaim = { ast: 'AST（4）', session: '会话日志（4）', checkpoint: 'checkpoint（1）', table: '表 diff（2）', download: '下载（1）', file: 'File（1）' }
     for (const [fam, names] of Object.entries(families)) {
         const actual = names.filter((n) => registered.includes(n)).length
-        ok(`${fam} 族：列名 ${names.length} 个、实注册 ${actual} 个`, actual === names.length, actual === names.length ? '' : registered.join(','))
-        ok(`README 里写的「${familyClaim[fam]}」与实际一致`, read('README.zh-CN.md').includes(familyClaim[fam]))
+        ok(`${fam} family: ${names.length} listed, ${actual} registered`, actual === names.length, actual === names.length ? '' : registered.join(','))
+        ok(`${fam} family tools are in the docs`, names.every((n) => DOC.includes(n)), names.filter((n) => !DOC.includes(n)).join(','))
     }
-    ok('toolkit_help 也在注册表里', registered.includes('toolkit_help'))
+    ok('toolkit_check is registered in the always-on status family', registered.includes('toolkit_check'))
+    ok('toolkit_help is no longer registered', !registered.includes('toolkit_help'))
+    ok('both skills are implemented', /'dsh-toolkit'/.test(code.skills) && /'dsh-toolkit-ast-rules'/.test(code.skills))
+    ok('README.md documents toolkit_check and the skills', ['toolkit_check', 'dsh-toolkit-ast-rules'].every((t) => read('README.md').includes(t)))
+    ok('README.zh-CN.md documents toolkit_check', read('README.zh-CN.md').includes('toolkit_check'))
 }
 
-console.log('== B. 主题清单 ==')
+console.log('== B. rule guide topics <-> docs <-> skill ==')
 {
-    const helpLiteral = [...code.help.matchAll(/^\s{4}'?([a-z-]+)'?: \[/gm)].map((m) => m[1])
     const ruleTopics = [...code.topics.matchAll(/^\s{4}'?([a-z-]+)'?: \[/gm)].map((m) => m[1])
- // ast_grep_help 并入 toolkit_help —— 规则主题以 `...HELP_TOPICS` **展开**进 help 的主题表，
-    // 正则看不到展开 ⇒ 判定"覆盖"时把数据模块的键并进来。
-    const helpKeys = [...helpLiteral, ...ruleTopics.filter((t) => t !== 'full')]
-    const ruleTopicKeys = new Set(ruleTopics)
-    for (const t of helpLiteral) {
-        if (t === 'full') continue
-        ok(`toolkit_help 主题 ${t} 在文档里有对应小节`, ruleTopicKeys.has(t) ? true : DOC.includes(`## ${t}`))
-    }
-    const docAstTopics = /workflow\/rule-object\/atomic\/relational\/composite\/metavariables\/full/.test(DOC)
-    ok('文档写明的规则主题与实际一致（已并入 toolkit_help）', docAstTopics && ruleTopics.join(',') === 'workflow,rule-object,atomic,relational,composite,metavariables,full', ruleTopics.join(','))
-    ok('并入后 toolkit_help 的主题表覆盖了全部规则主题', ruleTopics.filter((t) => t !== 'full').every((t) => helpKeys.includes(t)), `helpKeys=${helpKeys.length} ruleTopics=${ruleTopics.length}`)
+    ok('rule topics match upstream', ruleTopics.join(',') === 'workflow,rule-object,atomic,relational,composite,metavariables,full', ruleTopics.join(','))
+    ok('docs list the rule topics', /workflow\/rule-object\/atomic\/relational\/composite\/metavariables\/full/.test(DOC))
+    ok('the rule guide ships as the dsh-toolkit-ast-rules skill', /part: 'ast-rules'/.test(code.skills) && /'dsh-toolkit-ast-rules'/.test(code.skills))
+    ok('the guide no longer mentions the removed help tool', !DOC.includes('toolkit_help'))
+    ok('the guide no longer mentions lib/help', !DOC.includes('lib/help'))
 }
 
-console.log('== C. 文档引用的参数名确实存在 ==')
+console.log('== C. parameter names quoted in the docs exist ==')
 {
-    // 每个参数名 → 必须出现在对应工具的 schema 或实现里
     const params = {
         table_diff: ['keyField', 'valueField', 'keyHints', 'valueHints', 'mapA', 'mapB', 'mapAFrom', 'mapATo', 'mapMode', 'only', 'filter', 'ci', 'trim', 'limit', 'query', 'format'],
         checkpoint: ['exclude', 'maxCopyBytes', 'maxCopyTotal', 'maxFiles', 'confirm', 'files', 'pruneExtra', 'keep', 'drop', 'sessionKey', 'path', 'limit'],
@@ -117,78 +106,75 @@ console.log('== C. 文档引用的参数名确实存在 ==')
         ast_dump_tree: ['code', 'language', 'format', 'max_nodes', 'max_depth'],
         ast_search: ['source', 'paths', 'pattern', 'language', 'capture_names', 'max_matches', 'max_match_chars'],
         ast_test_rule: ['code', 'yaml'],
-        toolkit_help: ['topic'],
     }
     let missing = 0
     for (const [tool, names] of Object.entries(params)) {
         for (const n of names) {
-            // 参数必须在该工具所在文件的 schema 文本里出现（宽松但足够：抓"文档写了代码没有"的漂移）
-            const hay = ALL_CODE
-            if (!hay.includes(n)) { missing += 1; console.log(`    !! ${tool}.${n} 在代码里找不到`) }
+            if (!ALL_CODE.includes(n)) { missing += 1; console.log(`    !! ${tool}.${n} not found in code`) }
         }
     }
-    ok(`文档引用的 ${Object.values(params).flat().length} 个参数名都能在代码里找到`, missing === 0)
-    ok('文档提到的 `only=added|removed|changed` 与实现一致', /only=added\|removed\|changed/.test(DOC) && /only = 'all'/.test(code.tablediff))
-    ok('文档提到的 mapMode 取值与实际一致', /first.*last.*all/s.test(DOC) && /mapMode/.test(ALL_CODE) && /'all'/.test(ALL_CODE))
+    ok(`all ${Object.values(params).flat().length} parameter names referenced in the docs exist in code`, missing === 0)
+    ok('docs mention only=added|removed|changed and the implementation agrees', /only=added\|removed\|changed/.test(DOC) && /only = 'all'/.test(code.tablediff))
+    ok('docs mention mapMode values that exist in the implementation', /first.*last.*all/s.test(DOC) && /mapMode/.test(ALL_CODE) && /'all'/.test(ALL_CODE))
 }
 
-console.log('== D. 文档里的数字 vs 代码常量 ==')
+console.log('== D. numbers in the docs vs code constants ==')
 {
     const pairs = [
-        ['>300 MB 被拒', /300 MB 会被拒绝/, /MAX_TEXT_BYTES = 300 \* 1024 \* 1024/, 'adapters'],
-        ['单文件复制上限 1 MB', /默认 1 MB/, /MAX_COPY_BYTES = 1024 \* 1024/, 'checkpoint'],
-        ['复制总量上限 50 MB', /默认 50 MB/, /MAX_COPY_TOTAL = 50 \* 1024 \* 1024/, 'checkpoint'],
-        ['journal 跳过 >20 MB', />20 MB 跳过/, /20 \* 1024 \* 1024/, 'checkpoint'],
-        ['journal 最多 200 条', /最多留 200 条/, /JOURNAL_MAX = 200/, 'checkpoint'],
-        ['SQLite 只列前 25 张表', /前 25/, /slice\(0, 25\)/, 'adapters'],
-        ['每段展示默认 50', /默认 50/, /limit = 50/, 'tablediff'],
-        ['匹配数 ≤200', /匹配数 ≤200/, /MAX_MATCHES = 200/, 'search'],
-        ['单条文本 ≤2 万字符', /2 万字符/, /MAX_MATCH_CHARS = 20_000/, 'search'],
-        ['源码 ≤2M 字符', /2M 字符/, /MAX_SOURCE_CHARS = 2_000_000/, 'search'],
-        ['树节点 ≤5000', /树节点 ≤5000/, /MAX_TREE_NODES = 5_000/, 'search'],
-        ['规则 YAML ≤200KB', /规则 YAML ≤200KB/, /MAX_RULE_YAML_CHARS = 200_000/, 'search'],
+        ['>300 MB text sources refused', /300 MB are refused/, /MAX_TEXT_BYTES = 300 \* 1024 \* 1024/, 'adapters'],
+        ['per-file copy limit 1 MB', /default 1 MB/, /MAX_COPY_BYTES = 1024 \* 1024/, 'checkpoint'],
+        ['copy total limit 50 MB', /default 50 MB/, /MAX_COPY_TOTAL = 50 \* 1024 \* 1024/, 'checkpoint'],
+        ['journal skips >20 MB', />20 MB are skipped/, /20 \* 1024 \* 1024/, 'checkpoint'],
+        ['journal keeps at most 200 entries', /at most 200 entries are kept/, /JOURNAL_MAX = 200/, 'checkpoint'],
+        ['SQLite lists the first 25 tables', /first 25 are listed/, /slice\(0, 25\)/, 'adapters'],
+        ['default display limit 50', /default 50/, /limit = 50/, 'tablediff'],
+        ['matches ≤200', /matches ≤200/, /MAX_MATCHES = 200/, 'search'],
+        ['single text ≤20k characters', /single text ≤20k characters/, /MAX_MATCH_CHARS = 20_000/, 'search'],
+        ['inline source 2M characters', /inline source 2M characters/, /MAX_SOURCE_CHARS = 2_000_000/, 'search'],
+        ['tree nodes ≤5000', /tree nodes ≤5000/, /MAX_TREE_NODES = 5_000/, 'search'],
+        ['rule YAML ≤200KB', /rule YAML ≤200KB/, /MAX_RULE_YAML_CHARS = 200_000/, 'search'],
     ]
     for (const [label, docRx, codeRx, file] of pairs) {
-        ok(`数字一致：${label}`, docRx.test(DOC_SELF) && codeRx.test(code[file]), docRx.test(DOC_SELF) ? '' : '（文档里没这句了）')
+        ok(`number agrees: ${label}`, docRx.test(DOC_SELF) && codeRx.test(code[file]), docRx.test(DOC_SELF) ? '' : '(this sentence is gone from the docs)')
     }
 }
 
-console.log('== E. 已移除的东西不得再出现在文档里 ==')
+console.log('== E. removed things must not reappear in the docs ==')
 {
-    // ① 全篇都不该出现（连历史说明里也不该有）
     for (const token of ['DSH_AST_GREP_BINARY', 'binaryPath']) {
-        ok(`全篇不再提「${token}」`, !DOC.includes(token))
+        ok(`whole document no longer mentions "${token}"`, !DOC.includes(token))
     }
-    // ② 我们自己写的那部分不该提（ast-rules 的署名块里允许出现历史文件名，那是出处说明）
     for (const token of ['@ast-grep/cli', 'fast-glob', 'ast-grep.mdc', 'NOTICE.md', 'LICENSE.dsh-ast-grep', 'AST_GREP_MCP_LICENSE.txt']) {
-        ok(`自写部分不再提「${token}」`, !DOC_SELF.includes(token))
+        ok(`our own guide no longer mentions "${token}"`, !DOC_SELF.includes(token))
     }
-    ok('代码里也确实没有二进制探测了', !code.search.includes('DSH_AST_GREP_BINARY') && !code.edit.includes('DSH_AST_GREP_BINARY'))
+    ok('the code really has no binary probe', !code.search.includes('DSH_AST_GREP_BINARY') && !code.edit.includes('DSH_AST_GREP_BINARY'))
 }
 
-console.log('== F. 文档引用的输出原文真的在代码里 ==')
+console.log('== F. output phrases quoted by the docs really exist in code ==')
 {
     const quotes = [
-        ['glob 合并回显', '合并', code.tablediff + code.adapters],
-        ['无法比较（不是"没有差异"）', '无法比较', code.tablediff + code.adapters],
-        ['⚠⚠ 警告符号', '⚠⚠', code.tablediff + code.session],
-        ['last 的解析依据方括号', '［last 按调用方工作区解析', code.session],
-        ['坏帧告警', '帧解码失败', code.session],
-        ['快照体积回显', 'copied', code.checkpoint],
-        ['复制预算外显', '复制预算用尽', code.checkpoint],
-        ['hashOnly 外显', 'hashOnly', code.checkpoint],
-        ['清单截断外显', '文件数上限截断', code.checkpoint],
-        ['not-stored 回滚提示', 'not-stored', code.checkpoint],
-        ['/checkpoint 命令', '/checkpoint', code.checkpoint],
-        ['/rewind 命令', '/rewind', code.checkpoint],
-        ['stagedId 回报', 'stagedId', code.edit],
+        ['glob merge note', 'merged', code.tablediff + code.adapters],
+        ['NOT COMPARABLE (not "no differences")', 'NOT COMPARABLE', code.tablediff + code.adapters],
+        ['⚠⚠ warning symbol', '⚠⚠', code.tablediff + code.session],
+        ['last-resolution bracket', '[last resolved by caller workspace', code.session],
+        ['bad-frame warning', 'failed to decode', code.session],
+        ['snapshot size echo', 'copied', code.checkpoint],
+        ['copy budget surfaced', 'copy budget exhausted', code.checkpoint],
+        ['hashOnly surfaced', 'hashOnly', code.checkpoint],
+        ['list truncation surfaced', 'file-count limit', code.checkpoint],
+        ['not-stored rollback hint', 'not-stored', code.checkpoint],
+        ['/checkpoint command', '/checkpoint', code.checkpoint],
+        ['/rewind command', '/rewind', code.checkpoint],
+        ['stagedId report', 'stagedId', code.edit],
+        ['toolkit_check family', 'toolkit_check', code.check],
+        ['skills registration', 'dsh-toolkit-ast-rules', code.skills],
     ]
     for (const [label, needle, hay] of quotes) {
-        ok(`代码里存在：${label}`, hay.includes(needle))
+        ok(`exists in code: ${label}`, hay.includes(needle))
     }
 }
 
-console.log('== G. README 的计数与徽章 ==')
+console.log('== G. README counts and badges ==')
 {
     const tests = readdirSync(new URL('test/', PKG)).filter((f) => f.endsWith('-selftest.mjs')).length
     for (const file of ['README.md', 'README.zh-CN.md']) {
@@ -196,25 +182,23 @@ console.log('== G. README 的计数与徽章 ==')
         const en = file === 'README.md'
         const claim = en ? /(\d+) \*-selftest\.mjs suites/ : /共 (\d+) 份 \*-selftest\.mjs/
         const m = t.match(claim)
-        ok(`${file} 写的自测份数 = 实际（${tests}）`, m && Number(m[1]) === tests, m ? `写了 ${m[1]}` : '（没找到该句式）')
+        ok(`${file} test count matches actual (${tests})`, m && Number(m[1]) === tests, m ? `wrote ${m[1]}` : '(sentence not found)')
         const badge = t.match(/tests-(\d+)%20suites/)
-        ok(`${file} 徽章份数 = 实际`, badge && Number(badge[1]) === tests, badge ? `徽章 ${badge[1]}` : '（没找到徽章）')
+        ok(`${file} badge count matches actual`, badge && Number(badge[1]) === tests, badge ? `badge ${badge[1]}` : '(badge not found)')
     }
 }
 
-console.log('== H. schema 体积数字 vs docs/schema-baseline.json ==')
+console.log('== H. schema size numbers vs docs/schema-baseline.json ==')
 {
- // 这几处最容易"改了基线忘了改文档" —— 就抓到一次：按约定重冻 baseline 后，
-    // docs/schema-measurement.md 里还印着旧总量/旧家族小计（文档照样"看起来权威"）。
     const baseline = JSON.parse(read('docs/schema-baseline.json'))
     const sm = read('docs/schema-measurement.md')
     const fmt = (n) => n.toLocaleString('en-US')
-    ok(`schema-measurement.md 的工具 schema 总量 = baseline（${fmt(baseline.total.bytes)}）`, sm.includes(fmt(baseline.total.bytes)))
-    ok(`schema-measurement.md 的常驻合计 = baseline（${fmt(baseline.resident.bytes)}）`, sm.includes(fmt(baseline.resident.bytes)))
-    ok(`schema-measurement.md 的按需体积 = baseline（${fmt(baseline.onDemand.bytes)}）`, sm.includes(fmt(baseline.onDemand.bytes)))
+    ok(`schema-measurement.md tool schema total = baseline (${fmt(baseline.total.bytes)})`, sm.includes(fmt(baseline.total.bytes)))
+    ok(`schema-measurement.md resident total = baseline (${fmt(baseline.resident.bytes)})`, sm.includes(fmt(baseline.resident.bytes)))
+    ok(`schema-measurement.md on-demand size = baseline (${fmt(baseline.onDemand.bytes)})`, sm.includes(fmt(baseline.onDemand.bytes)))
     const drifted = Object.entries(baseline.families).filter(([fam, v]) => !sm.includes(`${fam}\` ${fmt(v.bytes)} B`))
-    ok('schema-measurement.md 的家族小计逐项 = baseline', drifted.length === 0, drifted.map(([f, v]) => `${f} 期望 ${fmt(v.bytes)}`).join('、') || `${Object.keys(baseline.families).length} 个都对`)
-    ok('schema-current.json 与 baseline 同格式版本', JSON.parse(read('docs/schema-current.json')).format === baseline.format)
+    ok('schema-measurement.md family subtotals = baseline', drifted.length === 0, drifted.map(([f, v]) => `${f} expected ${fmt(v.bytes)}`).join('; ') || `${Object.keys(baseline.families).length} all match`)
+    ok('schema-current.json has the same format version as baseline', JSON.parse(read('docs/schema-current.json')).format === baseline.format)
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURE(S)`)

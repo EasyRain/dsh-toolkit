@@ -108,7 +108,7 @@ console.log('== 2. ast_search ==')
         const skippedNM = await search.execute({ paths: [dir], pattern: 'foo($A)' })
         ok('默认跳过 node_modules 并**如实回报**跳过数', skippedNM.nodeModulesSkipped === 1 && skippedNM.count === 2, `skipped=${skippedNM.nodeModulesSkipped} count=${skippedNM.count}`)
         const skippedText = search.output.render({}, skippedNM).map((c) => c.text).join('')
-        ok('输出里说明"跳过了什么、怎么带上"', /已跳过 1 个 node_modules 目录/.test(skippedText) && /include_vendored:true/.test(skippedText))
+        ok('输出里说明"跳过了什么、怎么带上"', /skipped 1 node_modules directories/.test(skippedText) && /include_vendored:true/.test(skippedText))
         const vendored = await search.execute({ paths: [dir], pattern: 'foo($A)', include_vendored: true })
         ok('include_vendored:true 就连依赖一起搜', vendored.count === 3 && vendored.nodeModulesSkipped === 0, `count=${vendored.count}`)
         const explicitNM = await search.execute({ paths: [join(dir, 'node_modules')], pattern: 'foo($A)' })
@@ -123,7 +123,7 @@ console.log('== 2. ast_search ==')
             ok('第 1 页只搜 500 个文件并报 limitReached', p1.filesSearched === 500 && p1.limitReached === true && p1.offset === 0, `searched=${p1.filesSearched}`)
             ok('第 1 页给出 nextOffset=500（而不是只说"被截断"）', p1.nextOffset === 500, `nextOffset=${p1.nextOffset}`)
             const p1Text = search.output.render({}, p1).map((c) => c.text).join('')
-            ok('输出里明确"怎么取下一页"', /offset:500/.test(p1Text) && /还有更多/.test(p1Text))
+            ok('输出里明确"怎么取下一页"', /offset:500/.test(p1Text) && /there are more/.test(p1Text))
             const p2 = await search.execute({ paths: [pageDir], pattern: 'foo($A)', offset: p1.nextOffset, max_matches: 200 })
             ok('第 2 页搜剩下的 1 个文件、不再给 nextOffset', p2.filesSearched === 1 && p2.limitReached === false && p2.nextOffset === undefined, `searched=${p2.filesSearched} next=${p2.nextOffset}`)
             // 不重不漏：两页合计 501 个文件、各 1 处命中（用 count/filesWithHits 判，**不是** matches ——
@@ -189,30 +189,26 @@ console.log('== 3. ast_test_rule ==')
     ok('code 为空报错', (await throws(() => test.execute({ code: '', yaml: yaml1 }))) !== null)
 }
 
-// 4. 原 `ast_grep_help` 已并入 toolkit_help（工具面收敛）：
-//    这里只断言"AST 模块不再自带帮助工具"，规则主题本身由 lib/help/index.js 提供
-//    （主题↔文档的漂移检查在 help-topics-selftest.mjs / 取回行为在 toolkit-help 侧）。
-console.log('== 4. ast_grep_help 已移出本模块（并入 toolkit_help）==')
+// 4. The AST module no longer ships a help tool: the rule guide is delivered as the
+//    `dsh-toolkit-ast-rules` skill (topic↔doc drift is checked in help-topics-selftest.mjs).
+console.log('== 4. ast_grep_help is out of this module (the rule guide is a skill now) ==')
 {
-    ok('AST 模块不再注册 ast_grep_help', by('ast_grep_help') === undefined)
+    ok('AST module no longer registers ast_grep_help', by('ast_grep_help') === undefined)
     const { HELP_TOPICS, HELP_SOURCE } = await import('../lib/ast/help-topics.js')
-    ok('规则主题表仍是零依赖数据（供合并后的帮助工具用）', Object.keys(HELP_TOPICS).length === 7 && HELP_SOURCE.license === 'MIT', Object.keys(HELP_TOPICS).join(','))
-    const helpMod = await import('../lib/help/index.js')
-    const merged = helpMod.tools((t) => t).find((t) => t.name === 'toolkit_help')
-    const atomic = String(await merged.execute({ topic: 'atomic' }, { agent: { session: { header: { cwd: process.cwd() } } } }))
-    ok('合并后的 toolkit_help 能取到 atomic 规则小节', /原子规则/.test(atomic), atomic.split('\n')[0]?.slice(0, 44) ?? '')
-    ok('并回显上游出处（MIT + commit）', /上游出处（MIT）/.test(atomic) && /ast-grep-mcp/.test(atomic))
-    let unknown = ''
-    try { await merged.execute({ topic: 'nope' }, {}) } catch (e) { unknown = String(e.message) }
-    ok('未知主题报错', unknown.includes('unsupported help topic') || unknown.includes('可用'), unknown.slice(0, 60))
+    ok('rule topic table is still zero-dependency data', Object.keys(HELP_TOPICS).length === 7 && HELP_SOURCE.license === 'MIT' && HELP_SOURCE.adapted === true, Object.keys(HELP_TOPICS).join(','))
+    const { skillDefinitions } = await import('../lib/skills.js')
+    const rules = skillDefinitions(readFileSync(new URL('../docs/TOOLKIT.md', import.meta.url), 'utf8')).find((d) => d.name === 'dsh-toolkit-ast-rules')
+    ok('rule guide ships as the dsh-toolkit-ast-rules skill', Boolean(rules) && /### 3\. Atomic Rules/.test(rules.content) && /### 6\. Metavariables/.test(rules.content))
+    ok('skill keeps upstream attribution (MIT + commit)', /MIT/.test(rules.content) && /ast-grep-mcp/.test(rules.content) && /b69eb539/.test(rules.content))
 }
 
-console.log('== 5. 文档新鲜度（help 读的是合并后的 TOOLKIT.md）==')
+console.log('== 5. docs freshness (the English TOOLKIT.md carries the rule guide) ==')
 {
     const docPath = join(homedir(), '.dsh/profiles/desktop/node_modules/dsh-toolkit/docs/TOOLKIT.md')
     let doc = ''
     try { doc = readFileSync(docPath, 'utf8') } catch { doc = '' }
-    ok('副本里的 TOOLKIT.md 已是中文版 ast-rules', doc === '' || doc.includes('### 3. 原子规则：基本匹配构件'), doc === '' ? '(副本 docs 缺失，已跳过)' : '')
+    ok('installed TOOLKIT.md has the ast-rules section', doc === '' || (/(?:^|\n)## ast-rules\r?\n/.test(doc) && /### 3\. Atomic Rules/.test(doc)), doc === '' ? '(profile docs missing, skipped)' : '')
+    ok('installed TOOLKIT.md contains no Chinese characters', doc === '' || !/[\u3000-\u303f\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(doc))
 }
 
 console.log('== 6. action:"diff"：文件 vs 拟写入内容（只读，不落盘）==')
@@ -248,25 +244,25 @@ console.log('== 6. action:"diff"：文件 vs 拟写入内容（只读，不落�
         ok('行尾差异会被点明（不是悄悄吞掉）', /crlf/.test(crlf.text) && /lf/.test(crlf.text))
         const eolOnly = await show({ paths: [C], content: 'const a = 1\nconst b = 2\n' })
         ok('正文相同、仅行尾不同 ⇒ eolOnly=true 且说清"正文未变"',
-            eolOnly.v.diff?.eolOnly === true && eolOnly.v.diff?.identical === false && /仅行尾不同/.test(eolOnly.text))
+            eolOnly.v.diff?.eolOnly === true && eolOnly.v.diff?.identical === false && /EOL only differs/.test(eolOnly.text))
 
         // BOM：比较正文，但 revision 按"写进去之后的字节"算
         const B = join(dir, 'bom.js')
         writeFileSync(B, `\uFEFFconst x = 1\n`)
         const bom = await show({ paths: [B], content: 'const x = 2\n' })
         ok('BOM 文件 ⇒ 只报正文那一处改动（不是整文件）', bom.v.diff?.added === 1 && bom.v.diff?.removed === 1)
-        ok('BOM 文件 ⇒ 标出"保留 BOM"', /保留 BOM/.test(bom.text) && bom.v.diff?.before?.bom === true)
+        ok('BOM 文件 ⇒ 标出"保留 BOM"', /BOM preserved/.test(bom.text) && bom.v.diff?.before?.bom === true)
 
         // 参数护栏
         let err = null
         try { await show({ paths: [D, C], content: 'x\n' }) } catch (e) { err = e }
-        ok('给两个文件 ⇒ 明确报错（只比较一个）', err !== null && /只比较\*\*一个\*\*文件/.test(err.message), String(err?.message ?? '').slice(0, 50))
+        ok('给两个文件 ⇒ 明确报错（只比较一个）', err !== null && /compares \*\*one\*\* file/.test(err.message), String(err?.message ?? '').slice(0, 50))
         err = null
         try { await show({ paths: [D] }) } catch (e) { err = e }
-        ok('缺 content ⇒ 明确报错', err !== null && /需要 `content`/.test(err.message))
+        ok('缺 content ⇒ 明确报错', err !== null && /requires `content`/.test(err.message))
         err = null
         try { await show({ paths: [join(dir, 'nope.js')], content: 'x\n' }) } catch (e) { err = e }
-        ok('文件不存在 ⇒ 报"找不到"（而不是装作没差异）', err !== null && /找不到要比较的文件/.test(err.message))
+        ok('文件不存在 ⇒ 报"找不到"（而不是装作没差异）', err !== null && /No file to compare/.test(err.message))
         err = null
         try { await search.execute({ action: 'bogus', pattern: 'x' }) } catch (e) { err = e }
         ok('未知 action ⇒ 明确报错并列出可用值', err !== null && /unknown action bogus/.test(err.message) && /grep \| diff/.test(err.message))
@@ -322,7 +318,7 @@ console.log('== 6. action:"diff"：文件 vs 拟写入内容（只读，不落�
             const noNl = await show({ paths: [N], content: 'a\nb' })
             // 行 diff 看不见"结尾换行"的差异 ⇒ 以前会误报"无差异"，但 after.revision 已经变了（写前预览会误导）
             ok('只差结尾换行 ⇒ 单独报 tailOnly，且**不**说"无差异"',
-                noNl.v.diff?.tailOnly === true && noNl.v.diff?.identical === false && /结尾换行/.test(noNl.text), noNl.text.slice(0, 70))
+                noNl.v.diff?.tailOnly === true && noNl.v.diff?.identical === false && /Trailing newline/.test(noNl.text), noNl.text.slice(0, 70))
 
             const WS2 = join(dir, 'edge-ws.js')
             writeFileSync(WS2, 'a\nb\n')
@@ -349,7 +345,7 @@ console.log('== 6. action:"diff"：文件 vs 拟写入内容（只读，不落�
             let nulErr = null
             let nulResult = null
             try { nulResult = await show({ paths: [NUL], content: 'a\u0000b\n' }) } catch (e) { nulErr = e }
-            ok('content 里带 NUL ⇒ 不崩（要么正常给出 diff、要么明确报错）', nulErr === null ? nulResult.v.diff !== undefined : /Error|不支持|binary/i.test(nulErr.message))
+            ok('content 里带 NUL ⇒ 不崩（要么正常给出 diff、要么明确报错）', nulErr === null ? nulResult.v.diff !== undefined : /Error|unsupported|not supported|binary/i.test(nulErr.message))
         }
 
         // ── 6e. 大 diff 的截断与"近似对齐"标记 ──
@@ -357,13 +353,13 @@ console.log('== 6. action:"diff"：文件 vs 拟写入内容（只读，不落�
             const BIG = join(dir, 'edge-big.js')
             writeFileSync(BIG, Array.from({ length: 400 }, (_, i) => `old line ${i}`).join('\n') + '\n')
             const big = await show({ paths: [BIG], content: Array.from({ length: 400 }, (_, i) => `new line ${i}`).join('\n') + '\n' })
-            ok('超 240 行 diff ⇒ truncated=true 且正文给出"另有 N 行未展示"', big.v.truncated === true && /另有 \d+ 行未展示/.test(big.text))
+            ok('超 240 行 diff ⇒ truncated=true 且正文给出"另有 N 行未展示"', big.v.truncated === true && /\d+ more lines not shown/.test(big.text))
 
             const APPROX = join(dir, 'edge-approx.js')
             const n = 2_100
             writeFileSync(APPROX, Array.from({ length: n }, (_, i) => `a${i}`).join('\n') + '\n')
             const approx = await show({ paths: [APPROX], content: Array.from({ length: n - 100 }, (_, i) => `b${i}`).join('\n') + '\n' })
-            ok('中间窗口过大 ⇒ approximate=true（不假装做过真正的行对齐）', approx.v.diff?.approximate === true && /近似对齐/.test(approx.text))
+            ok('中间窗口过大 ⇒ approximate=true（不假装做过真正的行对齐）', approx.v.diff?.approximate === true && /approximate alignment/.test(approx.text))
         }
 
         // ── 6f. 确定性与路径形态 ──

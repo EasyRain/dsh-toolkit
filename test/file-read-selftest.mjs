@@ -109,10 +109,10 @@ try {
         ok('部分读取 ⇒ complete=false 且给 nextOffset', readOne(utf8, { ranges: ['1-2'] }).complete === false && readOne(utf8, { ranges: ['1-2'] }).nextOffset === 3)
         let threw = null
         try { parseRange('abc') } catch (error) { threw = error instanceof Error ? error.message : String(error) }
-        ok('非法区间给出可读错误', typeof threw === 'string' && /行号从 1 开始/.test(threw), String(threw))
+        ok('非法区间给出可读错误', typeof threw === 'string' && /line numbers start at 1/.test(threw), String(threw))
         let reversed = null
         try { parseRange('5-2') } catch (error) { reversed = String(error) }
-        ok('结束行小于起始行被拒', typeof reversed === 'string' && /小于起始行/.test(reversed), String(reversed))
+        ok('结束行小于起始行被拒', typeof reversed === 'string' && /less than its start line/.test(reversed), String(reversed))
     }
 
     console.log('== 3. 二进制 ==')
@@ -137,9 +137,9 @@ try {
     {
         const missing = join(dir, 'nope.txt')
         const bad = readOne(missing)
-        ok('不存在的文件返回 error 而不是抛', bad.ok === false && /读不到/.test(bad.error), String(bad.error))
+        ok('不存在的文件返回 error 而不是抛', bad.ok === false && /Cannot read/.test(bad.error), String(bad.error))
         const asDir = readOne(dir)
-        ok('目录被明确拒绝', asDir.ok === false && /目录/.test(asDir.error), String(asDir.error))
+        ok('目录被明确拒绝', asDir.ok === false && /directory/.test(asDir.error), String(asDir.error))
         const good = readOne(utf8)
         const text = renderReport([bad, good])
         ok('一个失败不影响另一个（报告里两块都在）', /nope\.txt" ===\n!! /.test(text) && /第一行/.test(text), text.split('\n').slice(0, 4).join(' / '))

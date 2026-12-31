@@ -231,10 +231,10 @@ console.log('== sqlite large-scale SQL join fallback (threshold lowered to exerc
     ok('F6 指定表时只探测那一张（tables 长度 1，不是全库清单）', Array.isArray(f6.stats.tables) && f6.stats.tables.length === 1 && f6.stats.tables[0].name === 'loc', JSON.stringify(f6.stats.tables?.map((t) => t.name)))
     ok('F6 指定表时不再产生"自动选表"提示', !f6.stats.note, String(f6.stats.note))
     const f6b = await recordsFrom(twoTable, {})
-    ok('F6 不指定时才列全库并自动选表', Array.isArray(f6b.stats.tables) && f6b.stats.tables.length === 2 && /自动选了/.test(f6b.stats.note ?? ''), String(f6b.stats.note).slice(0, 60))
+    ok('F6 不指定时才列全库并自动选表', Array.isArray(f6b.stats.tables) && f6b.stats.tables.length === 2 && /auto-selected/.test(f6b.stats.note ?? ''), String(f6b.stats.note).slice(0, 60))
     // F7：`query` 与 `#table` 同时给 ⇒ 必须说清谁生效（以前 source 仍写 #table，用户以为跑的是表）
     const f7 = await recordsFrom(`${twoTable}#loc`, { query: 'select k, v from loc' })
-    ok('F7 query 覆盖 #table 时明确说明', /被忽略/.test(f7.stats.note ?? ''), String(f7.stats.note).slice(0, 70))
+    ok('F7 query 覆盖 #table 时明确说明', /ignored/.test(f7.stats.note ?? ''), String(f7.stats.note).slice(0, 70))
     ok('F7 source 反映实际执行的是 query', /#query/.test(f7.stats.source), f7.stats.source)
     // F8：接线条件 —— 普通 sqlite 路径 + 无投影时才走 SQL join（有 glob/映射/过滤仍走哈希连接）
     const tdTool = tools((x) => x, {}).find((x) => x.name === 'table_diff')
@@ -257,13 +257,13 @@ console.log('== audit: edge cases (BOM / non-UTF8 / directory / flat object / 0 
     // 非 UTF-8（GBK）：解出来是乱码，必须主动提示而不是静默
     writeFileSync(join(sandbox, 'gbk.csv'), Buffer.from([0x6b, 0x2c, 0x76, 0x0a, 0xb2, 0xe2, 0xca, 0xd4, 0x2c, 0xd6, 0xb5, 0x0a]))
     const gbk = await load(join(sandbox, 'gbk.csv'))
-    ok('非 UTF-8 文件给出编码告警', /不是 UTF-8|U\+FFFD/.test(gbk.stats.note ?? ''), gbk.stats.note ?? '(none)')
+    ok('非 UTF-8 文件给出编码告警', /not UTF-8|U\+FFFD/.test(gbk.stats.note ?? ''), gbk.stats.note ?? '(none)')
 
     // 目录当来源 ⇒ 明确告诉他用 glob
     let dirErr = ''
     try { await load(sandbox) }
     catch (e) { dirErr = e.message }
-    ok('目录当来源时提示用 glob', /是目录/.test(dirErr) && /glob/.test(dirErr), dirErr.slice(0, 70))
+    ok('目录当来源时提示用 glob', /is a directory/.test(dirErr) && /glob/.test(dirErr), dirErr.slice(0, 70))
 
     // 标量自动收敛 ⇒ 必须回传 valueField，否则工具会走整行模式并对字符串做 Object.keys
     const p = project([{ key: 'k1', value: 'v1' }], {})
@@ -288,7 +288,7 @@ console.log('== tool layer (what the host actually calls) ==')
         b, keyFieldB: 'loc_keys[0]', valueFieldB: 'handle_func',
         mapA: join(sandbox, 'map.properties'), limit: 5,
     })
-    ok('tool output header shows hash join + mapA 命中率行', out.includes('hash join O(N+M)') && /mapA .*命中 \d+\/\d+/.test(out), out.split('\n').slice(3, 5).join(' | '))
+    ok('tool output header shows hash join + mapA 命中率行', out.includes('hash join O(N+M)') && /mapA .*hits \d+\/\d+/.test(out), out.split('\n').slice(3, 5).join(' | '))
     ok('mapA remap makes the diff meaningful', out.includes('changed=1') && out.includes('Дальній бій'), out.split('\n').slice(-1)[0])
 
  // mapA 全不命中时必须告警（Darktide 的坑：静默输出"看起来正常"的统计）
@@ -297,14 +297,14 @@ console.log('== tool layer (what the host actually calls) ==')
         b, keyFieldB: 'loc_keys[0]', valueFieldB: 'handle_func',
         mapA: b, limit: 3,
     })
-    ok('mapA 命中 0 时明确告警', /命中 0\/\d+/.test(missOut) && missOut.includes('⚠'), missOut.split('\n').find((l) => l.includes('mapA')))
+    ok('mapA 命中 0 时明确告警', /hits 0\/\d+/.test(missOut) && missOut.includes('⚠'), missOut.split('\n').find((l) => l.includes('mapA')))
 
     // glob ↔ glob：把同目录下两个 JSON 合并成一个键空间
     writeFileSync(join(sandbox, 'pack1.json'), JSON.stringify([{ key: 'k1', value: 'v1' }]))
     writeFileSync(join(sandbox, 'pack2.json'), JSON.stringify([{ key: 'k2', value: 'v2' }, { key: 'k1', value: 'v1-dup' }]))
     const globOut = await by('table_diff').execute({ a: join(sandbox, 'pack*.json'), b: join(sandbox, 'pack1.json'), limit: 5 })
-    ok('glob 合并多个文件', globOut.includes('files=2') && globOut.includes('合并 2 个文件'), globOut.split('\n').find((l) => l.includes('合并')))
-    ok('glob 报告重复键', globOut.includes('重复键 1 个'), globOut.split('\n').find((l) => l.includes('重复键')))
+    ok('glob 合并多个文件', globOut.includes('files=2') && globOut.includes('merged 2 files'), globOut.split('\n').find((l) => l.includes('merged')))
+    ok('glob 报告重复键', globOut.includes('1 duplicate keys'), globOut.split('\n').find((l) => l.includes('duplicate keys')))
 
     // SQLite 不给 #table ⇒ 列出表名+行数+候选字段
     const dbPath = join(sandbox, 'listing.sqlite')
@@ -331,11 +331,11 @@ console.log('== tool layer (what the host actually calls) ==')
     // 0 记录 ⇒ 置顶告警（否则会被读成 no differences）
     writeFileSync(join(sandbox, 'emptyobj.json'), '{}')
     const zeroOut = await by('table_diff').execute({ a: join(sandbox, 'emptyobj.json'), b: recA, limit: 2 })
-    ok('0 记录时置顶告警', zeroOut.includes('⚠⚠') && zeroOut.includes('0 条记录'), zeroOut.split('\n').find((l) => l.includes('⚠⚠')))
+    ok('0 记录时置顶告警', zeroOut.includes('⚠⚠') && zeroOut.includes('0 records'), zeroOut.split('\n').find((l) => l.includes('⚠⚠')))
 
     // only / filter —— 只影响"展示哪一段"，计数必须是真实总数（否则 only=added 时三个计数全 0、看起来像没有差异）
     const onlyOut = await by('table_diff').execute({ a: recA, b: recB, only: 'added', limit: 5 })
-    ok('only=added 只展示 added 段，但计数仍是真实总数', onlyOut.includes('只展示了 added 段') && onlyOut.includes('changed=1'), onlyOut.split('\n').find((l) => l.startsWith('mode=')))
+    ok('only=added 只展示 added 段，但计数仍是真实总数', onlyOut.includes('showing only the added section') && onlyOut.includes('changed=1'), onlyOut.split('\n').find((l) => l.startsWith('mode=')))
 
     // table_peek
     const peek = await by('table_peek').execute({ source: join(sandbox, 'noext'), limit: 2 })
@@ -359,15 +359,15 @@ console.log('== tool layer (what the host actually calls) ==')
  // 相对 glob：基目录也必须按调用方会话 cwd 解析（Darktide 报的 bug：相对 glob 匹配不到任何文件）
     ok('globBaseOf 取第一个通配符之前的目录', globBaseOf('refs/a/b/part*.lua') === 'refs/a/b/' && globBaseOf('plain.json') === 'plain.json', globBaseOf('refs/a/b/part*.lua'))
     const relGlob = await execTools.find((t) => t.name === 'table_diff').execute({ a: 'pack*.json', b: 'pack1.json', limit: 3 }, exec)
-    ok('相对 glob 能展开（基目录走会话 cwd）', relGlob.includes('files=2') && relGlob.includes('合并 2 个文件'), relGlob.split('\n').find((l) => l.includes('合并')))
+    ok('相对 glob 能展开（基目录走会话 cwd）', relGlob.includes('files=2') && relGlob.includes('merged 2 files'), relGlob.split('\n').find((l) => l.includes('merged')))
     const missingGlob = await execTools.find((t) => t.name === 'table_diff').execute({ a: 'nope/*.json', b: 'pack1.json', limit: 3 }, exec)
-    ok('glob 0 命中时醒目告警 + 回显基目录', missingGlob.includes('⚠⚠') && missingGlob.includes('基目录'), missingGlob.split('\n').find((l) => l.includes('没匹配到')))
+    ok('glob 0 命中时醒目告警 + 回显基目录', missingGlob.includes('⚠⚠') && missingGlob.includes('base dir'), missingGlob.split('\n').find((l) => l.includes('read no files')))
 
  // 0 数据时的"结论行"必须被替换掉：以前告警夹在中间、底部仍打印 no differences（复查发现，
     // 正是 Darktide 当初踩的"读成没有差异"）。三条不变量一起锁住。
     const both0 = await execTools.find((t) => t.name === 'table_diff').execute({ a: 'nope/*.json', b: 'nope2/*.json', limit: 3 }, exec)
     ok('两侧 0 文件时告警置顶（第 0 行）', both0.split('\n')[0].startsWith('⚠⚠'), both0.split('\n')[0].slice(0, 50))
-    ok('两侧 0 文件时不写 no differences', !both0.includes('no differences') && both0.includes('无法比较'))
+    ok('两侧 0 文件时不写 no differences', !both0.includes('no differences') && both0.includes('NOT COMPARABLE'))
     const one0 = await execTools.find((t) => t.name === 'table_diff').execute({ a: 'pack1.json', b: 'nope2/*.json', limit: 3 }, exec)
     ok('单侧 0 文件同样替换结论行', one0.split('\n')[0].startsWith('⚠⚠') && !one0.includes('no differences'), one0.split('\n')[0].slice(0, 46))
 
@@ -453,11 +453,11 @@ console.log('== zip/jar 与 TOML 适配器 ==')
     let binErr = null
     try { await recordsFrom(`${jarA}#entry:io/x/A.class`, {}) }
     catch (e) { binErr = e.message }
-    ok('二进制条目被明确拒绝（并指向反编译）', binErr !== null && /二进制/.test(binErr), (binErr ?? '').slice(0, 60))
+    ok('二进制条目被明确拒绝（并指向反编译）', binErr !== null && /is binary/.test(binErr), (binErr ?? '').slice(0, 60))
     let missErr = null
     try { await recordsFrom(`${jarA}#entry:nope.txt`, {}) }
     catch (e) { missErr = e.message }
-    ok('条目不存在时给出可操作提示', missErr !== null && /没有条目/.test(missErr), (missErr ?? '').slice(0, 50))
+    ok('条目不存在时给出可操作提示', missErr !== null && /has no entry/.test(missErr), (missErr ?? '').slice(0, 50))
 
     const tomlFile = join(sandbox, 'mods.toml')
     writeFileSync(tomlFile, [
@@ -526,7 +526,7 @@ console.log('== mappings（Mojang/SRG/TSRG/Tiny）==')
     ok('Mojang：桥接方法（仅返回类型不同）不被覆盖', bridgeKeys.length === 2 && new Set(bridgeKeys).size === 2, JSON.stringify(bridgeKeys))
     const dMap = diffTables(new Map(rA.records.map((r) => [r.key, r.value])), new Map(rB.records.map((r) => [r.key, r.value])))
     ok('两版映射：类改名 + 方法消失/新增都能看出来', dMap.counts.changed === 1 && dMap.counts.removed === 4 && dMap.counts.added === 1, JSON.stringify(dMap.counts))
-    ok('mappings 的 note 会说明左右方向（避免看反）', /左=可读名，右=混淆名/.test(rA.stats.note), rA.stats.note.slice(0, 40))
+    ok('mappings 的 note 会说明左右方向（避免看反）', /left=readable name, right=obfuscated name/.test(rA.stats.note), rA.stats.note.slice(0, 40))
 
     const tsrg2 = join(sandbox, 'joined.tsrg')
     writeFileSync(tsrg2, [
@@ -605,14 +605,14 @@ console.log('== 回归：新格式 × 老修复点 ==')
     writeFileSync(join(sandbox, 'fake.jar'), 'plain text', 'utf8')
     let fakeErr = null
     try { await tds.execute({ a: 'fake.jar', b: 'fake.jar' }, ex) } catch (e) { fakeErr = e.message }
-    ok('② 假 jar → 明确报错', fakeErr !== null && /不是 zip\/jar|EOCD/.test(fakeErr), (fakeErr ?? '').replace(/\s+/g, ' ').slice(0, 56))
+    ok('② 假 jar → 明确报错', fakeErr !== null && /not a zip\/jar|EOCD/.test(fakeErr), (fakeErr ?? '').replace(/\s+/g, ' ').slice(0, 56))
 
     // ③ jar 内非 UTF-8 条目 → 带编码提示的可操作错误（不是裸 SyntaxError）
     const bad = Buffer.from([0x7B, 0x22, 0xB0, 0xA1, 0x22, 0x7D])
     makeZip(join(sandbox, 'badenc.jar'), [['assets/a/lang/zh.json', bad]])
     let encErr = null
     try { await pks.execute({ source: 'badenc.jar#entry:assets/a/lang/zh.json' }, ex) } catch (e) { encErr = e.message }
-    ok('③ jar 内非 UTF-8 → 有编码提示', encErr !== null && /U\+FFFD|替换字符/.test(encErr) && !/^SyntaxError/.test(encErr), (encErr ?? '').replace(/\s+/g, ' ').slice(0, 70))
+    ok('③ jar 内非 UTF-8 → 有编码提示', encErr !== null && /U\+FFFD|replacement character/.test(encErr) && !/^SyntaxError/.test(encErr), (encErr ?? '').replace(/\s+/g, ' ').slice(0, 70))
 
     // ④ zip 炸弹：声明解压后超上限 ⇒ 秒拒（不读、不解压）
     const bomb = join(sandbox, 'bomb.jar')
@@ -629,12 +629,12 @@ console.log('== 回归：新格式 × 老修复点 ==')
     let bombErr = null
     const t0 = Date.now()
     try { await tds.execute({ a: 'bomb.jar#entry:big.txt', b: 'bomb.jar#entry:big.txt' }, ex) } catch (e) { bombErr = e.message }
-    ok('④ 声明 100 MB 的条目 → 秒拒并说明上限', bombErr !== null && /超过单条目上限|上限/.test(bombErr) && Date.now() - t0 < 2000, `${Date.now() - t0}ms ${(bombErr ?? '').replace(/\s+/g, ' ').slice(0, 60)}`)
+    ok('④ 声明 100 MB 的条目 → 秒拒并说明上限', bombErr !== null && /per-entry limit|limit/.test(bombErr) && Date.now() - t0 < 2000, `${Date.now() - t0}ms ${(bombErr ?? '').replace(/\s+/g, ' ').slice(0, 60)}`)
 
     // ⑤ 同名 zip 条目 ⇒ 重复键告警（老修复点：单文件内重复键必须外显）
     makeZip(join(sandbox, 'dup.jar'), [['x.txt', 'one\n'], ['x.txt', 'two\n']])
     const dupOut = await tds.execute({ a: 'dup.jar', b: 'dup.jar' }, ex)
-    ok('⑤ 同名 zip 条目 → 重复键告警', /重复键/.test(dupOut), (dupOut.split('\n').find((l) => l.includes('重复键')) ?? '').slice(0, 54))
+    ok('⑤ 同名 zip 条目 → 重复键告警', /duplicate keys/.test(dupOut), (dupOut.split('\n').find((l) => l.includes('duplicate keys')) ?? '').slice(0, 54))
 
     // ⑥ 按文件大小分档：小包整包读；大包只读"尾部 + 中央目录"。**两条路径结果必须完全一致**。
     const jarPath = join(sandbox, 'rel.jar')
@@ -644,7 +644,7 @@ console.log('== 回归：新格式 × 老修复点 ==')
         && whole.entries.every((x, i) => x.path === bounded.entries[i].path && x.size === bounded.entries[i].size
             && x.crc32 === bounded.entries[i].crc32 && x.compressed === bounded.entries[i].compressed && x.localOff === bounded.entries[i].localOff)
     ok('⑥ 整包读与大包有界读结果完全一致', sameEntries, `${whole.entries.length} vs ${bounded.entries.length}`)
-    ok('⑥ 大包路径说明"只读了尾部与中央目录"', /中央目录/.test(bounded.stats.note ?? ''), (bounded.stats.note ?? '').slice(0, 62))
+    ok('⑥ 大包路径说明"只读了尾部与中央目录"', /central directory/.test(bounded.stats.note ?? ''), (bounded.stats.note ?? '').slice(0, 62))
     ok('⑥ 有界路径下取单个条目仍可用', (readZipEntry(jarPath, 'META-INF/mods.toml')?.length ?? 0) > 0)
 }
 
@@ -676,9 +676,9 @@ console.log('== 嗅探与内联侧（text:）==')
             // 降级可以，但**必须点名**（否则会被当成"这文件就是 properties"）。
             // 注意：降级时 `stats.format` 仍是 'yaml'，所以不能用 format 判可用性，要看 records/note。
             const y = await recordsFrom(p, { format: 'yaml' })
-            const yamlAvailable = y.stats.records > 0 && !/unavailable|不可用/.test(y.stats.note ?? '')
+            const yamlAvailable = y.stats.records > 0 && !/unavailable/.test(y.stats.note ?? '')
             if (yamlAvailable) ok('嗅探：yaml 被正确识别（扩展名未知）', r.stats.format === 'yaml', `识别成 ${r.stats.format}`)
-            else ok('嗅探：yaml 模块不可用时明确点名（不静默当 properties）', /yaml 模块不可用已跳过/.test(r.stats.note ?? ''), (r.stats.note ?? '').slice(0, 70))
+            else ok('嗅探：yaml 模块不可用时明确点名（不静默当 properties）', /yaml module unavailable, skipped/.test(r.stats.note ?? ''), (r.stats.note ?? '').slice(0, 70))
             continue
         }
         ok(`嗅探：${want} 被正确识别（扩展名未知）`, r.stats.format === want, `识别成 ${r.stats.format} records=${r.stats.records} skipped=${r.stats.skipped ?? 0}`)
@@ -701,12 +701,12 @@ console.log('== 嗅探与内联侧（text:）==')
     let emptyInline = null
     try { await tds.execute({ a: 'text:   ', b: 'live.toml', format: 'toml' }, ex) }
     catch (e) { emptyInline = e.message }
-    ok('空 text: 明确报错（不是静默空表）', emptyInline !== null && /没有内容/.test(emptyInline), (emptyInline ?? '').slice(0, 60))
+    ok('空 text: 明确报错（不是静默空表）', emptyInline !== null && /no content/.test(emptyInline), (emptyInline ?? '').slice(0, 60))
     const absPath = await tds.execute({ a: join(sniffDir, 'live.toml'), b: join(sniffDir, 'live.toml') }, ex)
  // 表头只回显 `<inline: N 字符>`，**不喷全文**（MCMOD 复核建议 5 的跟进）
     const longInline = `text:${JSON.stringify(Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`k${i}`, `v${i}`])))}`
     const longOut = await tds.execute({ a: longInline, b: longInline }, ex)
-    ok('内联侧表头只回显长度（不喷全文）', /<inline: \d+ 字符>/.test(longOut) && !/k29/.test(longOut.split('\n').slice(0, 3).join('')), longOut.split('\n')[0].trim().slice(0, 40))
+    ok('内联侧表头只回显长度（不喷全文）', /<inline: \d+ chars>/.test(longOut) && !/k29/.test(longOut.split('\n').slice(0, 3).join('')), longOut.split('\n')[0].trim().slice(0, 40))
     ok('真实绝对路径不会被误当内联（只在开头匹配 text:）', /format=toml/.test(absPath) && /files=1/.test(absPath), absPath.split('\n')[1]?.trim().slice(0, 56))
 }
 

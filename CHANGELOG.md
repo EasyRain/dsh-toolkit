@@ -4,6 +4,15 @@
 > 本机运维目录下的 `sessions\dsh-plugin\docs\2026-10-10-generic-diff\LOG.md`（不随包发布）。
 > 改动流程：改源码 → 跑 `test/*-selftest.mjs` → **手动同步进 `~\.dsh\profiles\<名>\node_modules\dsh-toolkit`**（profile 的安装副本不会被 `pnpm install file:` 刷新 —— lockfile 条目没变就不动，所以只能手抄或跑 `bin/install-toolkit.mjs`）→ 重启宿主。
 
+## 0.14.0 — 2026-12-31（模型可见内容全英文；`toolkit_help` → `toolkit_check`；说明文档改为 host skills）
+
+- **模型可见内容全部英文**：工具 schema（含 `deps.js` 生成的参数范围提示）、routing 注入段、所有工具回执 / 错误 / 警告 / 提示，以及 `docs/TOOLKIT.md`、`README.md`、`docs/DOWNLOAD.md`、`docs/README.md`、`docs/schema-measurement.md` 与 `THIRD-PARTY-NOTICES.md`。中文只保留在代码注释、历史 CHANGELOG、界面本地化字典与编码探测数据里；`docs-claims` 现在断言文档里不含中文字符。
+- **移除 `toolkit_help`，新增常开的 `toolkit_check`**：读 `lib/status.js` 的注册台账（由真实注册路径写入），报告插件版本、各家族启用 / 已注册 / 缺失工具、加载错误、`/checkpoint`+`/rewind` 命令、skill 注册状态与可选依赖（`@ast-grep/napi` / `yaml` / `node:sqlite` / zstd）探测；`status` 家族常开且不出现在设置开关里。工具数仍为 **14**。
+- **说明文档迁移为两个 host skill**：`dsh-toolkit`（工具选择、各族用法与坑）与 `dsh-toolkit-ast-rules`（按上游英文原文整理的 ast-grep 规则指南，保留 MIT 署名）；由 `lib/skills.js` 用 `ctx.skills.register()` 注册并按需加载。`lib/help/*`、`lib/doc-cache.js` 与 `test/toolkit-help-selftest.mjs` 删除，新增 `test/toolkit-check-selftest.mjs`（含 skill 拆分、注册失败降级、状态台账与路由断言）。
+- **兼容性**：旧的 `toolkit_help` 工具不再存在（用 `toolkit_check` 查状态、加载 skill 看用法）；旧 profile 配置里残留的 `help` 键被忽略；`familyOfTool('toolkit_help')` 归 `other`。
+- **测试**：**37 套件 / 1,507 断言**（另有 3 条按环境 SKIP），0 failed；`check-package` 62/62、`docs-claims` 全绿。
+- **schema 基线重冻**：**33,144 B**（14 工具，−622 B），常驻合计 **33,899 B**（routing 段 755 B），按需文档 **73,353 B**；`help` 家族 1,112 B → 常开的 `status` 家族 482 B。
+
 ## 0.13.0 — 2026-12-31（移除 bash / shell 族：Windows 统一用宿主自带 `pwsh`）
 
 - **删除 shell 族整体**：`lib/shell/*`（bash 执行器、Niubash 运行时/安装器、沙箱闸门、设置页路由）、

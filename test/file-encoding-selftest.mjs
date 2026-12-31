@@ -199,7 +199,7 @@ try {
     {
         let error = null
         try { read.decodeBuffer(FIXTURES.gbk, 'koi8-r') } catch (thrown) { error = thrown }
-        ok('不支持的 encoding ⇒ 抛错并列出可用值', error !== null && /不支持的 encoding/.test(String(error.message)), String(error?.message))
+        ok('不支持的 encoding ⇒ 抛错并列出可用值', error !== null && /Unsupported encoding/.test(String(error.message)), String(error?.message))
     }
 }
 finally {

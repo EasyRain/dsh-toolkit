@@ -1,363 +1,338 @@
-# dsh-toolkit 使用说明（按需读取）
+# dsh-toolkit usage guide
 
-> 这份文档**不进**任何会话的常驻上下文；由 `toolkit_help` 工具按主题取回。
-> 工具的参数级细节仍在各自 schema 里（宿主自动注入）；本文只放**schema 装不下的东西**：怎么选、怎么解读输出、踩过的坑。
+> This document is **not** injected into any session's resident context; it is delivered as the host skill `dsh-toolkit`, which agents load on demand by name with the host `skill` tool. The companion rule guide is the host skill `dsh-toolkit-ast-rules` (the ast-grep rule guide, MIT-attributed).
+> Parameter-level details for each tool still live in its own schema (the host injects it automatically); this guide covers only **what a schema cannot hold**: how to choose, how to read the output, and the pitfalls we have hit.
 
 ## overview
 
-六族 14 个工具，选哪个：
+Six switchable families with 13 tools, plus the always-on `toolkit_check` tool (14 tools in total). Which one to use:
 
-| 你的问题 | 用 |
+| Your question | Use |
 |---|---|
-| "这个词/这段文字在哪出现过" | 官方 `grep`（ripgrep）或终端 `rg` |
-| "这种**语法结构**在哪、想按结构改写" | `ast_search`（只读）/ `ast_edit`（改写，需 preview→apply） |
-| "以前那次会话里怎么定的 / 两个会话差在哪" | `session_read`（给 `pattern`）/ `session_diff` |
-| "两张表/两个包/两份导出有什么不同"（词表、语术、配置、CSV/SQLite） | `table_diff`（先 `table_peek` 看它被读成了什么） |
-| "改动前先存一份、改坏了要回滚" | `checkpoint action:"create"` → `checkpoint action:"diff"` → `checkpoint action:"restore"` |
-| "文件可能是 GBK/GB18030、要一次读多段、要 CAS 写入" | `file`（read / write / edit / copy / move / remove / mkdir / stat） |
+| "Where does this word / passage appear?" | host `grep` (ripgrep), or `rg` in the terminal (`pwsh` on Windows) |
+| "Where is this **syntactic structure**, and I want to rewrite by structure" | `ast_search` (read-only) / `ast_edit` (rewrite; requires preview→apply) |
+| "What was decided in that earlier session / how do two sessions differ" | `session_read` (with `pattern`) / `session_diff` |
+| "What differs between two tables / two packages / two exports" (glossaries, localization, config, CSV/SQLite) | `table_diff` (run `table_peek` first to see how it was parsed) |
+| "Save a copy before editing, roll back if it breaks" | `checkpoint action:"create"` → `checkpoint action:"diff"` → `checkpoint action:"restore"` |
+| "The file may be GBK/GB18030, I need several ranges at once, or I need CAS writes" | `file` (read / write / edit / copy / move / remove / mkdir / stat) |
+| "Which families are enabled right now / is the plugin healthy" | `toolkit_check` (always on, cannot be disabled) |
 
-通用原则：**先用只读工具看清楚，再动写工具**；写工具一律先预览。
+General principle: **look first with read-only tools, then touch write tools**; write tools always preview first.
 
-## 批量改写的边界
+The six switchable families are `ast`, `table`, `session`, `checkpoint`, `download` and `file`. The plugin no longer ships a bash/shell family — the host provides `pwsh` for shell commands. `toolkit_check` is always on and reports each family's enabled/registered state, errors, slash commands, skills and dependency probes.
 
-- **`ast_edit` 文件预算 200 / `file replace` 单次 1000 个文件**。采集阶段会**按扩展名跳过已知二进制**
-  （`.class/.jar/.png/.zip/.exe/...`），**不占文件预算**，跳过的数量会写进回执；显式把某个文件写进 `paths` 时不会被过滤。
-- **`ast_edit` 采集到上限时**：预览标"扫描样本不完整"，apply **不再**用覆盖率硬拒（只提示），
-  因为"还剩几处没改到"在不完整样本上不可信。
-- **`literal` 的形态**：默认严格字面匹配。某条规则 0 命中且 pattern 含 `/` 或 `\` 时，工具会报出**转义变体**
-  （`\x` / `x` / `\\x`）与首个位置。
-- **`variants: true`**（每规则开关，默认关）：同一条规则**一并命中三种转义形态**，`out` 用**同一分隔符风格**
-  （`/` 形态改成 `/`，`\\` 形态改成 `\\`）。预览里会写明"本条一并替换了 N 种转义形态"并逐个列出——
-  这是替你改掉没逐条指定的写法，改名场景通常正是要全改，只想改一种就别开。
-- **残留行号**取自**改写后**文本（那才是真残留）；若残留位于被跳过的文件（如 UTF-16），只报数量并说明原因。
-- **编码**：`file replace` 支持 UTF-8/UTF-16/GB18030 等；`ast_edit` 只写回 UTF-8，其它编码会**明确报编码并跳过**。
+## batch-edit limits
 
-## 沙箱与写操作（跨族）
+- **`ast_edit` file budget is 200; `file replace` is limited to 1000 files per call.** During collection, known binary extensions are **skipped by extension** (`.class/.jar/.png/.zip/.exe/...`); they **do not count against the file budget**, and the number skipped is written into the result. A file named explicitly in `paths` is not filtered out.
+- **When `ast_edit` collection hits the limit**: the preview marks "scan sample incomplete", and apply **no longer** hard-rejects on coverage (it only warns), because "how many places are still unedited" is not trustworthy on an incomplete sample.
+- **Shape of `literal`**: strict literal matching by default. When a rule has 0 hits and its pattern contains `/` or `\`, the tool reports the **escape variants** (`\x` / `x` / `\\x`) and the first position.
+- **`variants: true`** (per-rule switch, off by default): a single rule **also matches all three escape forms**, and `out` uses the **same separator style** (`/` form replaced with `/`, `\\` form with `\\`). The preview states "this rule also replaced N escape variants" and lists each one — this rewrites spellings you did not name individually, which is usually what a rename wants; if you only want one form changed, leave it off.
+- **Residual line numbers** come from the **rewritten** text (that is the real residue); if the residue is in a skipped file (e.g. UTF-16), only the count is reported, with the reason.
+- **Encoding**: `file replace` supports UTF-8/UTF-16/GB18030 and more; `ast_edit` only writes back UTF-8 and **reports the encoding and skips** anything else.
 
-各族的写操作是插件自己 `node:fs`，宿主围栏管不到，所以用 `lib/guard.js` 补齐：
+## sandbox and writes (cross-family)
 
-- 规则与宿主 `writableRoots(policy)` 同口径：`read-only` 拒一切写；`workspace-write` 只允许 `workspaceRoot`、`additionalWritableRoots`、`/tmp`、`os.tmpdir()` 之内；`danger-full-access` 不拦；**拿不到策略服务则放行**（由宿主兜底）。
-- 覆盖：`file`（write/edit/copy/move/remove/mkdir，以及 `replace` 真正落盘时按**收集到的具体文件**判，所以 glob 也绕不过去）、`ast_edit`（apply 落盘前；预览不受限）、`checkpoint` 的 `restore` 动作（显式 `cwd` 在碰快照**之前**就拦）、`download`（start 的 `to`）。
-- 拒绝时的回执：抛 `FS_SANDBOX_DENIED`，消息里带 `[sandbox: file access denied under <mode> mode]` 与目标路径，**不会产生副作用**。
-- 目标规范化用“父目录 realpath + 文件名”：新建文件不会因为 8.3 短名（`EASYRA~1`）与长名差异被误判成“不在可写根内”。
+Each family's write operations go through the plugin's own `node:fs`, which the host fence does not see, so `lib/guard.js` fills the gap:
+
+- Same rules as the host's `writableRoots(policy)`: `read-only` rejects every write; `workspace-write` allows only `workspaceRoot`, `additionalWritableRoots`, `/tmp`, and `os.tmpdir()`; `danger-full-access` does not block; **if the policy service is unavailable, writes are allowed** (the host is the backstop).
+- Coverage: `file` (write/edit/copy/move/remove/mkdir, and `replace` when it actually writes, judged against the **specific collected files**, so globs cannot bypass it either), `ast_edit` (just before apply writes; preview is unrestricted), `checkpoint`'s `restore` action (an explicit `cwd` is checked **before** the snapshot is touched), `download` (`to` in start).
+- Rejection result: throws `FS_SANDBOX_DENIED`, with `[sandbox: file access denied under <mode> mode]` and the target path in the message; **no side effects occur**.
+- Target normalization uses "realpath of parent directory + file name": a new file will not be misjudged as "not inside a writable root" because of an 8.3 short-name (`EASYRA~1`) vs. long-name difference.
 
 ## file
 
-`file` —— 一个工具十个动作：`read` / `stat` / **`diff`** / `write` / `edit` / `replace` / `copy` / `move` / `remove` / `mkdir`（不传 `action` 时按 `read`）。
+`file` — one tool, ten actions: `read` / `stat` / **`diff`** / `write` / `edit` / `replace` / `copy` / `move` / `remove` / `mkdir` (with no `action` it behaves as `read`).
 
-- **read**：多文件（`path` / `paths`，最多 20）+ 每文件多区间（`ranges: ["1-40","120"]`，1 基含两端）。换行按编辑器语义切：**CRLF / LF / 孤立 CR 都算换行**（CR-only 文件不会被显示成一行）。
-  **编码**：`BOM → 严格 UTF-8 → 多候选（GB18030 / Big5 / Shift_JIS / EUC-KR / EUC-JP）按"常见字比例 + 脚本匹配"打分选最像的**，并回报依据。为什么要多候选：GB18030 的字节空间几乎覆盖所有双字节组合，只试它会把 Big5 的「中文測試」解成「いゅ代刚」且 `replacements=0`（静默出错）。分差太小、或最好的候选也说不通时，回执会**明确提示歧义**并列出候选，此时显式传 `encoding`（`big5` / `shift_jis` / `euc-kr` / `euc-jp` / `gb18030` / `utf8` / `utf16le` / `utf16be` / `windows-1251` / `iso-8859-1`；单字节的只能显式用）。都解不开就有损显示并报"有 N 个 U+FFFD"。
-  **能读不能原样写回**：除 UTF-8 / UTF-16 外 Node 没有编码器 ⇒ `edit` / `replace` 遇到这些文件一律拒绝（先转成 UTF-8，绝不悄悄改编码）。二进制（前 8 KB 有 NUL）给 **hex 预览**而不是乱码。OOXML 直接提取文本：`.docx` 按段落、`.xlsx` 按工作表/行（`A1=值`）、`.pptx` 按页（`<a:t>`），`encoding` 分别回 `docx`/`xlsx`/`pptx`，`ranges` 按提取后的行算；**都不做完整渲染**（样式/表格合并/图片/公式计算不处理，上限 5 表 / 500 行 / 100 页）。`.pdf` 明确拒绝并指向 `office` 技能。
-- **读取回执（照抄 ops 的续读协议，实测好用）**：每次 read 都回 **`revision`**（整文件 sha256，可直接拿去做 `edit` 的 CAS，不必再读一遍）；
-  末尾一行是续读提示 `[revision=…; more lines; nextOffset=41]` 或 `[revision=…; end of file; complete=true]`；
-  **`truncatedInLine`** 表示"某行太长被切到 2000 字符"（与"文件没读完"是两回事，不产生 `nextOffset`）。
-- **紧凑格式**：同一父目录的多个文件共享一行 `[Base: "D:\dir"]`，块头是 `=== FILE: "a.txt" (Lines 1-40 of 200) ===`；
-  行号是 `N| `（不补空格），正文做**可逆转义**（`\` → `\\`、tab → `\t`、控制字符 → `\uXXXX`）—— 防止文件内容伪造出额外的行号/标题。
-- **总预算**：单文件默认 1 MB，**一次调用合计 2 MB**（多文件共享；用尽后剩余文件直接报"预算用尽，分批读"）。
-- **diff**：`path` + `content`（拟写入的完整内容）⇒ **只读预览**：按行做公共前缀/后缀修剪，只输出**一个替换 hunk**（不做最小 diff）；带 old/new sha256 与行数，`offset`/`limit`/`context` 分页（默认 100 行 / 3 行上下文）；**永不写盘**。三条边界（审计后补）：二进制文件**拒绝**（看内容用 `read` 的 hex）、旧文件超 **8 MB** 不做整文件 diff、**非 UTF-8 文件会明确警告「write 只写 UTF-8，落盘会整体重编码」**；换行差异按「文件 X → 写入 Y」具体说明。与 `table_diff`（两表按键比对）和 `ast_edit` 的 staged 预览不是一回事。
-- **write**：整文件写 UTF-8（`bom:true` 加 BOM）；**原子写**（同目录临时文件 + rename）。
-- **schema 契约（严格 provider）**：`required` 在任何层级都必须是**字符串数组**；`toJsonSchema` 会递归把属性里的布尔 `required: true` 上提到所属对象并删除，绝不泄露给 provider（否则中转站/new-api 会回 `Invalid schema for function 'file': true is not of type "array"`，整个会话 INVALID_REQUEST）。
-- **edit**：若干 `{oldText,newText}`，**每段必须唯一命中、且互不重叠**，否则整单失败（不做部分应用）；**换行无关匹配**：文件与 `oldText` 先归一到 LF（CRLF / 孤立 CR 都算换行），命中后 `newText` 按文件主 EOL 写回；按原编码写回、保留 BOM。**GB18030 无法编码 ⇒ 明确拒绝**（先转 UTF-8，别悄悄改编码）。`dryRun` 只对 `replace`/`remove` 生效；`edit`/`write` 带 `dryRun:true` 会**明确拒绝**（之前会静默写盘）—— 预览改走 `action:"diff"`。
-- **replace**：`pattern`（**字面**文本，不是正则）+ `replacement`，对 `path` / `paths`（文件 / 目录 / glob）批量替换；**默认只预览**（`dryRun:true`，报每个文件几处、在哪几行），要真写必须 `dryRun:false`。二进制跳过（UTF-16 按 BOM 识别、不会被误跳）；GB18030 文件命中会拒绝（先转 UTF-8）；一次最多扫 50 个文件。**行号按 CRLF / CR / LF 都算换行**；多行 `pattern` 在 CRLF 文件未命中时会提示改用 `edit`（那里是换行无关匹配）。
-- **CAS**：`expectedRevision` 传上次回执里的 sha256，或 `"absent"` 表示"只新建" ⇒ 防"读到旧内容再覆盖"。冲突时回执带**当前** revision，照着重读再改。
-- **copy / move**：`to` 与 `path` 同一基准；默认不覆盖（`overwrite:true` 才覆盖）；move 跨卷失败会退化成"复制 + 删源"并在回执里说明。
-- **remove**：默认只**预览**（`dryRun`）；真删要 `confirm:true`，目录还要 `recursive:true`；盘根/家目录直接拒绝。
-- **mkdir / stat**：递归建目录；stat 给大小 / mtime / revision。
-- **失败回执带 `effectState`**（照 ops 的错误模型）：`none` = 没生效、可安全重试；`applied` = 部分已生效（例如复制成功但删源失败）；`unknown` = 可能写了一半（复制/删除中途失败），**先核对再重试**，别盲目重放。
-- **与宿主 `read`/`write` 的分工**：编码不确定、要一次多区间/多文件、要 CAS 或原子写 ⇒ 用本工具；纯 UTF-8 单文件随手读，宿主 `read` 也一样。
+- **read**: multiple files (`path` / `paths`, up to 20) + multiple ranges per file (`ranges: ["1-40","120"]`, 1-based, inclusive). Line breaks are split with editor semantics: **CRLF / LF / lone CR all count as line breaks** (a CR-only file is not shown as one line).
+  **Encoding**: **BOM → strict UTF-8 → several candidates (GB18030 / Big5 / Shift_JIS / EUC-KR / EUC-JP), scored by "common-character ratio + script match" to pick the most plausible**, and the rationale is reported. Why several candidates: GB18030's byte space covers almost every two-byte combination; trying it alone would decode Big5 Traditional Chinese content as plausible Japanese kana with `replacements=0` (a silent error). When the margin is too small, or even the best candidate does not read sensibly, the result **explicitly flags ambiguity** and lists the candidates; in that case pass `encoding` explicitly (`big5` / `shift_jis` / `euc-kr` / `euc-jp` / `gb18030` / `utf8` / `utf16le` / `utf16be` / `windows-1251` / `iso-8859-1`; single-byte encodings can only be selected explicitly). If none of them decode, it falls back to lossy display and reports "N U+FFFD characters".
+  **Readable but not writable back as-is**: Node has no encoder except UTF-8 / UTF-16, so `edit` / `replace` always refuse such files (convert to UTF-8 first; never silently change the encoding). Binary files (NUL in the first 8 KB) get a **hex preview** instead of garbled text. OOXML text is extracted directly: `.docx` by paragraph, `.xlsx` by sheet/row (`A1=value`), `.pptx` by slide (`<a:t>`); `encoding` comes back as `docx`/`xlsx`/`pptx` respectively, and `ranges` apply to the extracted lines; **no full rendering** in any case (styles, merged cells, images and formula evaluation are not handled; limits are 5 sheets / 500 rows / 100 slides). `.pdf` is explicitly rejected and points to the `office` skill.
+- **Read result (follows ops' continuation protocol, proven in practice)**: every read returns **`revision`** (whole-file sha256, usable directly as the CAS token for `edit` without re-reading); the last line is a continuation hint `[revision=…; more lines; nextOffset=41]` or `[revision=…; end of file; complete=true]`; **`truncatedInLine`** means "some line was too long and was cut at 2000 characters" (not "the file was not fully read", and it produces no `nextOffset`).
+- **Compact format**: multiple files in the same parent directory share one `[Base: "D:\dir"]` line, and the block header is `=== FILE: "a.txt" (Lines 1-40 of 200) ===`; line numbers are `N| ` (no padding), and the body is **reversibly escaped** (`\` → `\\`, tab → `\t`, control characters → `\uXXXX`) — this prevents file content from forging extra line numbers / headers.
+- **Total budget**: 1 MB per file by default, **2 MB per call in total** (shared across files; once exhausted, remaining files report "budget exhausted, read in batches").
+- **diff**: `path` + `content` (the complete content about to be written) ⇒ **read-only preview**: trims common prefix/suffix by line and outputs **a single replacement hunk** (not a minimal diff); carries old/new sha256 and line counts, with `offset`/`limit`/`context` paging (default 100 lines / 3 lines of context); **never writes to disk**. Three limits (added after audit): binary files are **rejected** (use `read`'s hex preview to inspect content); old files over **8 MB** are not diffed whole-file; **non-UTF-8 files get an explicit warning "write only writes UTF-8, writing will re-encode the whole file"**; EOL differences are described concretely as "file X → write Y". Not the same thing as `table_diff` (key-based comparison of two tables) or `ast_edit`'s staged preview.
+- **write**: writes the whole file as UTF-8 (`bom:true` adds a BOM); **atomic write** (temp file in the same directory + rename).
+- **schema contract (strict provider)**: `required` must be a **string array** at every level; `toJsonSchema` recursively hoists boolean `required: true` in property objects up to the owning object and removes it, never leaking it to the provider (otherwise relays/new-api return `Invalid schema for function 'file': true is not of type "array"`, and the whole session ends up INVALID_REQUEST).
+- **edit**: a list of `{oldText,newText}`, **each must match uniquely and they must not overlap**, otherwise the whole request fails (no partial apply); **EOL-agnostic matching**: file and `oldText` are first normalized to LF (CRLF / lone CR both count as line breaks), and after matching `newText` is written back using the file's dominant EOL; written back in the original encoding, preserving BOM. **GB18030 cannot be encoded ⇒ explicit refusal** (convert to UTF-8 first; don't silently change the encoding). `dryRun` only applies to `replace`/`remove`; `edit`/`write` with `dryRun:true` are **explicitly rejected** (they used to write silently) — for a preview use `action:"diff"`.
+- **replace**: `pattern` (**literal** text, not a regex) + `replacement`, batch replacement over `path` / `paths` (file / directory / glob); **preview only by default** (`dryRun:true`, reports how many hits per file and on which lines); actually writing requires `dryRun:false`. Binaries are skipped (UTF-16 is recognized by BOM and is not skipped by mistake); a GB18030 file with a hit is refused (convert to UTF-8 first); at most 1000 files are scanned per call. **Line numbers treat CRLF / CR / LF all as line breaks**; if a multi-line `pattern` fails to match in a CRLF file, the tool suggests `edit` instead (which matches EOL-agnostically).
+- **CAS**: pass the sha256 from the previous result as `expectedRevision`, or `"absent"` for "create only" ⇒ prevents "read stale content then overwrite". On conflict the result carries the **current** revision; re-read and retry accordingly.
+- **copy / move**: `to` uses the same base as `path`; no overwrite by default (`overwrite:true` to overwrite); a cross-volume move that fails degrades to "copy + delete source" and says so in the result.
+- **remove**: **preview only** by default (`dryRun`); real deletion requires `confirm:true`, and directories also need `recursive:true`; drive roots / home directory are rejected outright.
+- **mkdir / stat**: recursive directory creation; stat gives size / mtime / revision.
+- **Failure results carry `effectState`** (following ops' error model): `none` = nothing took effect, safe to retry; `applied` = partially applied (e.g. copy succeeded but deleting the source failed); `unknown` = possibly half-written (copy/delete failed midway), **verify before retrying**, don't blindly replay.
+- **Division of labour with the host's `read`/`write`**: if the encoding is uncertain, you need several ranges/files in one call, or you need CAS or atomic writes ⇒ use this tool; for a quick read of a single plain UTF-8 file, the host's `read` is fine.
 
 ## table-diff
 
-**核心保证**：哈希连接 `O(N+M)`，绝不嵌套遍历 —— 37 万 × 14 万键也是毫秒级。**不要**为比两张表再写 Python 循环。
+**Core guarantee**: hash join `O(N+M)`, never nested iteration — even 370k × 140k keys takes milliseconds. **Don't** write a Python loop to compare two tables.
 
-支持的输入（按扩展名自动识别，也可用 `format` 强制）：
-`lua` / `json` / `jsonl` / `csv` / `tsv` / `po` / `properties`（`.env`/`.ini`）/ `yaml` / `toml` / `zip`（`.jar`）/ `mappings`（混淆映射，见下）/ `sqlite`。
+Supported inputs (auto-detected by extension, or force with `format`):
+`lua` / `json` / `jsonl` / `csv` / `tsv` / `po` / `properties` (`.env`/`.ini`) / `yaml` / `toml` / `zip` (`.jar`) / `mappings` (obfuscation mappings, see below) / `sqlite`.
 
-- **`.jar` / `.zip`**（为 MC 模组跟版对比而做）：直接传 jar 路径 ⇒ 得到**条目清单**记录（`path` / `size` / `compressed` / `crc32` / `method`），两个版本一 diff 就知道哪些条目新增/删除/改动；写成 `mod.jar#entry:META-INF/mods.toml` 则把**单个条目当文本**解析（按条目扩展名自动选格式，于是 jar 里的语言文件/配方/`mods.toml` 都能直接比）。
-- **`mappings`**：混淆映射文件，跟版时回答"这版把哪些符号改名了"。四种真实格式都认（**按内容嗅探**，所以 `client-<ver>-mappings.txt` 这种 `.txt` 也能自动识别）：
-  - **Mojang / ProGuard**（`client-*-mappings.txt`）：`com.mojang.blaze3d.Blaze3D -> eza:` + 缩进的成员行；**左=可读名，右=混淆名**，方法键带 `(参数):返回类型`（真实映射里存在**同名同参数、仅返回类型不同**的桥接方法，不带返回类型会互相覆盖 —— 实测 100 多处重复键）。
-  - **TSRG2**（NeoForm `joined.tsrg` / MCP `mcp_config-*-mappings.txt`）：头 `tsrg2 obf srg id`；**自动跳过纯数字的 `id` 列**取 `srg`（否则会取到 `252363` 这种没意义的值）。**左=混淆名，右=可读名**。
-  - **经典 SRG**（`CL:`/`FD:`/`MD:`）与 **Tiny/Yarn**（v1 `CLASS/FIELD/METHOD`、v2 `tiny\t2\t0\t…` 头，成员行第 1 列是描述符）。
-  - 记录带 `kind`（class/field/method）⇒ 用 `filter` 可只比某一类，例如只比方法：`table_diff … filter="^method" `（配合 `table_peek` 看键长什么样）。
-  - 实测：Mojang `1.20.1` vs `1.21.1` 官方映射（104,048 vs 119,607 条）在真宿主里一次 diff 给出 added/removed/changed；解析 9.6 MB 文件约 100 ms（本机实测样例，耗时随机器而变）。
-- **大包按文件大小分档读**：jar ≤ 64 MB 整包读（最快）；更大的包**只读尾部 64 KB + 中央目录那一段**（实测 19 MB 的包只读 301 KB 中央目录），完全不碰条目内容 ⇒ GB 级包也不吃内存；取单个条目同样只读它自己的字节区间。另有**单条目解压上限 64 MB**（防 zip 炸弹）与**中央目录上限 256 MB**。
-- `.class`、图片等**二进制条目会被明确拒绝**并提示先反编译 —— 不会硬塞进文本解析。要看类结构请用反编译工具或专用 API-diff 脚本（本插件不做 `.class` 语义对比）。
-- **`toml`**：`mods.toml` / `neoforge.mods.toml` 等。覆盖 `[table]` / `[[array of tables]]`（索引成 `deps.x.0.modId`）、点号键、`"""多行"""`、数组、内联表、注释；遇到不支持的语法会在输出里点名，而不是静默吞掉。
+- **`.jar` / `.zip`** (built for comparing MC mod versions): pass the jar path directly ⇒ you get **entry-list** records (`path` / `size` / `compressed` / `crc32` / `method`); diffing two versions shows which entries were added/removed/changed. Writing `mod.jar#entry:META-INF/mods.toml` parses **a single entry as text** (format auto-selected from the entry extension, so language files, recipes and `mods.toml` inside a jar can all be compared directly).
+- **`mappings`**: obfuscation mapping files, answering "which symbols did this version rename" during version bumps. All four real formats are recognized (**sniffed by content**, so a `.txt` like `client-<ver>-mappings.txt` is auto-detected too):
+  - **Mojang / ProGuard** (`client-*-mappings.txt`): `com.mojang.blaze3d.Blaze3D -> eza:` plus indented member lines; **left = readable name, right = obfuscated name**; method keys carry `(params):returnType` (real mappings contain bridge methods with the **same name and parameters, differing only in return type**; without the return type they would overwrite each other — 100+ duplicate keys observed in practice).
+  - **TSRG2** (NeoForm `joined.tsrg` / MCP `mcp_config-*-mappings.txt`): header `tsrg2 obf srg id`; the purely numeric `id` column is **automatically skipped** in favor of `srg` (otherwise you would pick up meaningless values like `252363`). **Left = obfuscated name, right = readable name**.
+  - **Classic SRG** (`CL:`/`FD:`/`MD:`) and **Tiny/Yarn** (v1 `CLASS/FIELD/METHOD`, v2 `tiny\t2\t0\t…` header, where the first column of a member line is the descriptor).
+  - Records carry `kind` (class/field/method) ⇒ use `filter` to compare just one kind, e.g. methods only: `table_diff … filter="^method"` (use `table_peek` to see what the keys look like).
+  - Measured: Mojang official mappings `1.20.1` vs `1.21.1` (104,048 vs 119,607 entries) gave added/removed/changed in one diff on a real host; parsing the 9.6 MB file took about 100 ms (sample measured on the author's machine; timings vary by machine).
+- **Large packages are read in tiers by size**: jars ≤ 64 MB are read whole (fastest); larger jars **read only the last 64 KB plus the central-directory section** (a 19 MB package measured with only 301 KB of central directory read), never touching entry contents ⇒ GB-scale packages don't eat memory; fetching a single entry likewise reads only its own byte range. There is also a **64 MB per-entry decompression cap** (zip-bomb protection) and a **256 MB central-directory cap**.
+- Binary entries such as `.class` and images **are explicitly rejected** with a hint to decompile first — they are never forced into text parsing. For class structure use a decompiler or a dedicated API-diff script (this plugin does not do `.class` semantic comparison).
+- **`toml`**: `mods.toml` / `neoforge.mods.toml` and friends. Covers `[table]` / `[[array of tables]]` (indexed as `deps.x.0.modId`), dotted keys, `"""multiline"""`, arrays, inline tables and comments; unsupported syntax is named in the output rather than silently swallowed.
 
-### 只看"两侧一致"的条目（`only=same`）
-词表/多语言工作流最常问的是"**哪些还没翻**"（= 两侧值相同）——用 `table_diff {a, b, only: "same"}`，输出 `= key = value` 段；
-`added/removed/changed` 计数照旧是真实总数（`only` 只影响**展示哪一段**）。
-### 三条最容易踩的
-1. **相对路径与 glob 的基准 = 调用方会话的工作区**（不是进程 cwd）。若结果里 `files=0`，先看顶部 `⚠⚠` 打出的"解析后绝对路径 / glob 基目录 / 调用方会话工作区"，九成是基准不对或路径写错。
-2. **0 结果绝不能读成"没有差异"**：一侧 0 文件或 0 记录时，输出**第一行**就是 `⚠⚠ …`，底部写 `无法比较：…（不是"没有差异"）`。看到 `⚠⚠` 就先修输入，别下结论。
-3. **glob 会把匹配到的多个文件合并成同一键空间**，并回显 `合并 N 个文件 → M 个键（重复键 K 个，后出现的覆盖前面的）`。重复键 K 很大时，说明你的 key 投影选错了（比如该用 `id+locale`）。
+### Showing only entries where both sides agree (`only=same`)
+Glossary/localization workflows most often ask "**which are not translated yet**" (= identical values on both sides) — use `table_diff {a, b, only: "same"}`, which outputs an `= key = value` section; `added/removed/changed` counts are still the real totals (`only` only affects **which section is displayed**).
 
-### 键与值的投影
-- `keyField` / `valueField`：点路径，`+` 组合多字段（`id+locale`、`items[0]`）。不给 `valueField` ⇒ **整行逐字段对比**（records 模式）。
-- 自动探测：键候选 `key/id/name/term/msgid/source/label/title`（+ `__luaKey`）；值候选 `value/text/msgstr/translation/target/trans/title/content/description`。
-  探不中就加 `keyHints` / `valueHints` 把它们排到最前。
-- records 模式下，若一条记录剥掉键字段后只剩一个"值字段"，会自动**收敛成标量**（并按值模式比较）—— 这是让 `{key,value}` 形状的表得到干净输出的机制。
-- `only=added|removed|changed` **只影响展示哪一段**，三个计数**永远是真实总数**（所以 `only=changed` 时也能看到 added/removed 有多少）。
+### The three easiest traps
+1. **Relative paths and glob bases = the calling session's workspace** (not the process cwd). If the result says `files=0`, first look at the "resolved absolute path / glob base / calling session workspace" printed in the `⚠⚠` header at the top — nine times out of ten the base or the path is wrong.
+2. **A 0 result must never be read as "no differences"**: when one side has 0 files or 0 records, the **first line** of the output is `⚠⚠ …` and the bottom says `cannot compare: … (NOT "no differences")`. Seeing `⚠⚠` means fix the input first; don't draw a conclusion.
+3. **A glob merges matched files into one key space** and echoes `merged N files → M keys (K duplicate keys, later ones overwrite earlier ones)`. If K is large, your key projection is wrong (e.g. it should be `id+locale`).
 
-### 跨命名空间对照（mapA/mapB）
-两边 key 不同名（术语表 vs 本地化表）时用映射表：
+### Key and value projection
+- `keyField` / `valueField`: dotted paths; `+` combines several fields (`id+locale`, `items[0]`). Omit `valueField` ⇒ **whole-row field-by-field comparison** (records mode).
+- Auto-detection: key candidates `key/id/name/term/msgid/source/label/title` (+ `__luaKey`); value candidates `value/text/msgstr/translation/target/trans/title/content/description`. If nothing is detected, add `keyHints` / `valueHints` to put the right ones first.
+- In records mode, if a record has only one "value field" left after removing the key field(s), it is automatically **collapsed to a scalar** (and compared in values mode) — this is what gives `{key,value}`-shaped tables clean output.
+- `only=added|removed|changed` **only affects which section is displayed**; the three counts **are always the real totals** (so with `only=changed` you still see how many were added/removed).
+
+### Cross-namespace comparison (mapA/mapB)
+When the two sides use different key names (glossary vs localization table), use mapping tables:
 ```
-table_diff a=<术语表> b=<loc 表> mapA=<映射 csv/properties>
+table_diff a=<glossary> b=<loc table> mapA=<mapping csv/properties>
   mapAFrom=term mapATo=key  mapMode=all
 ```
-- `mapMode`：`first`/`last`（默认，取首/末行）/`all`（一个键展开成多个目标，逐个比）。
-- **必看回显的命中率**：`解析 N 行 → M 个映射键（多行键 K）命中 H/T (P%)`。命中 0 或 <5% 会告警 —— 这时结果"看起来正常"但毫无意义（我们为此白跑过两轮）。
+- `mapMode`: `first`/`last` (default, take the first/last row)/`all` (expand one key into several targets and compare each).
+- **Always check the echoed hit rate**: `parsed N rows → M mapping keys (K multi-row keys), hit H/T (P%)`. A hit count of 0 or <5% triggers a warning — the result then "looks normal" but is meaningless (we wasted two rounds on exactly that).
 
 ### SQLite
-- `path#table` 指定表；不给 `#table` 会**列出库内各表（名字/行数/列）并自动选行数最多的**（表多于 25 张时只列前 25）。
-- `query` 可传自定义 SQL；超大结果会走 ATTACH + FULL OUTER JOIN 路径。
+- `path#table` selects the table; without `#table` it **lists each table in the database (name/rows/columns) and automatically picks the one with the most rows** (if there are more than 25 tables, only the first 25 are listed).
+- `query` accepts custom SQL; very large results go through the ATTACH + FULL OUTER JOIN path.
 
-### 值归一化（`normalize`）—— 「翻译是否跟得上」只能这样比
-- **问题**：翻译/多语言场景两侧文本**本来就该不同**，直接比原文得到 `changed=100%`，没有任何信息量。
-- **用法**：`table_diff a=<同一文件> b=<同一文件> valueFieldA=en valueFieldB=zh-cn normalize=skeleton`
-  - **`a` 与 `b` 可以是同一个文件** —— 配 `valueFieldA/B` 就是"一张多语言表按列对比"（最常用的姿势）。
-  - `normalize`：`raw`（默认，行为不变）/ `numbers`（只留数值）/ `placeholders`（只留 `{name}` 的 name）/ `skeleton`（占位符 + 数值 + 分段数 + 项目符号数）/ `tokens`（词元）。
-  - **默认按集合比**（语序差异是噪声，不算差异），但**保留重复项** —— "英文表少了一行数值"这种真信号仍看得见；要位置敏感就加 `ordered: true`。
-  - **标记 vs 占位符**只有一条规则：`{#...}`（如 `{#color(255, 35, 5)}` / `{#reset()}`）是**富文本标记，整段忽略**；`{name}` / `{name:...}` 是占位符，只看 name。所以颜色码里的数字不会变成"数值差异"。
-  - 输出里会回显 `已按 normalize=… 归一化后比较`（不说明就会被误读成"原文一致"）；`table_peek` 也能预览同一模式。
-- **实测效果**（作者本机实测样例：某个本地化模组 15 个模块文件 / 2101 条记录，en vs zh-cn；换项目或换机器数字会不同）：原文 `changed=836` → 骨架 `changed=267`（**降 68%**），仅数值 `changed=6`；提案点名的"纯语序"样本不再出现，而两条**真·旧译文**仍被抓到。
+### Value normalization (`normalize`) — the only way to compare "is the translation keeping up"
+- **The problem**: in translation/localization, the text on the two sides **is supposed to differ**; comparing raw text gives `changed=100%` and tells you nothing.
+- **Usage**: `table_diff a=<same file> b=<same file> valueFieldA=en valueFieldB=zh-cn normalize=skeleton`
+  - **`a` and `b` may be the same file** — with `valueFieldA/B` this becomes "one localization table compared column by column" (the most common setup).
+  - `normalize`: `raw` (default, unchanged behaviour) / `numbers` (numeric values only) / `placeholders` (only the name inside `{name}`) / `skeleton` (placeholders + numbers + segment count + bullet count) / `tokens` (tokens).
+  - **Set-based by default** (word-order differences are noise, not differences), but **duplicates are preserved** — a real signal like "the English table is one numeric row short" is still visible; add `ordered: true` for positional sensitivity.
+  - **Markup vs placeholders** is a single rule: `{#...}` (e.g. `{#color(255, 35, 5)}` / `{#reset()}`) is **rich-text markup and ignored entirely**; `{name}` / `{name:...}` are placeholders, where only the name counts. So numbers inside color codes never become "numeric differences".
+  - The output echoes `compared after normalization with normalize=…` (otherwise it would be misread as "the originals are identical"); `table_peek` can preview the same mode.
+- **Measured effect** (sample measured on the author's machine: a localization mod with 15 module files / 2101 records, en vs zh-cn; numbers differ by project or machine): raw `changed=836` → skeleton `changed=267` (**down 68%**), numbers-only `changed=6`; the "word order only" samples named in the proposal disappeared, while two **real stale translations** were still caught.
 
-### 一次比多列（`valueFields`）
-- `valueFields: ["en:zh-cn","en:ru","en:zh-tw"]`（也接受逗号分隔字符串）⇒ 一次调用分段输出多组结果，每段标题写明 `1/3 en → zh-cn`。
-- 每项形如 `A:B`（省略 `:` 表示两侧同字段）；与 `valueField`/`valueFieldA`/`valueFieldB` **不能同时给**（会互相覆盖，直接报错）。
+### Comparing several columns in one call (`valueFields`)
+- `valueFields: ["en:zh-cn","en:ru","en:zh-tw"]` (a comma-separated string is also accepted) ⇒ one call emits several result sections, each headed `1/3 en → zh-cn`.
+- Each entry has the form `A:B` (omitting `:` means the same field on both sides); it **cannot be combined** with `valueField`/`valueFieldA`/`valueFieldB` (they would overwrite each other, so it errors out).
 
-### Lua：模块化写法的读取与 `table=`
-- 本地化/配置类 mod 常见写法是"**先 local 一张大字面量表，再循环拼数组后 return**"：
+### Lua: reading modular layouts and `table=`
+- Localization/config mods commonly use the "**first a local big literal table, then a loop that assembles an array and returns it**" pattern:
   ```lua
   local data = { ["loc_key"] = { en = …, ["zh-cn"] = … } }
   for k, v in pairs(data) do table.insert(out, …) end
-  return out                       -- ← 不是字面量表
+  return out                       -- ← not a literal table
   ```
-- 顶层 `return` 不是字面量表时，读取器会**回退到文件内最大的字面量表**（按顶层键数排序，`local` 优先），并在 `note` 里说明选了哪张、还有哪些候选；用 **`table="<名字>"`** 可显式指定。
-- **读不出数据表时直接报错**（以前会静默返回 1 条 `__expr` —— 看起来像"这文件只有一条数据"，整类任务被挡住）。两个判据：① 一个候选都没有；② 选中的表每条记录**只有运行时表达式字段**（`__expr`/`__fn`）。错误里说清原因，并提示 `table=` / `format=` 的出路（有候选就列出候选名与键数）。
-- **数据表写在 helper 函数之后也能读到**（已修）：顶层 `local function load(x) … return {} … end` 这类函数会被**整块跳过**，函数之后的 `local data = {…}` 照常解析（"先写几个 helper 再写数据表"是常见形状；早期实现会走进函数体、被体内的 `return {}` 打断 ⇒ **整张表读不到**）。`table=` 同样能命中函数之后的表。
-- 支持 `en = …` 与 `["zh-tw"] = …` 两种键写法；**缺的语言就是缺**（不补空串）。不执行任何 Lua（`get_mod` / `io_dofile` / `pairs` 一律不求值）⇒ 运行时才拼出来的表静态读不到，会明确报错而不是假装读到了。
-- **函数调用的字面实参算进文本**（实测关键项）：`CNumb("0","n_0_rgb")` 取 `0`、`CKWord("Bleed","bleed_key")` 取 `Bleed`、`loc_text("hello")` 取 `hello`。规则：**保留第一个字面量**（它通常是内容，甚至就是一个单词）、**丢掉"键样子"的实参**（纯标识符/下划线，如 `n_0_rgb`）与空串。以前实参被整段丢掉 ⇒ 抽出的文本是 `"…||"`，`normalize=numbers` **系统性漏报**、真差异被判成 same。
-- 单行内联 `text:return { ["k"]={…} }` 也能被嗅探成 `lua`（早期要求 `{` 独占一行，会被误判成 properties）。
+- When the top-level `return` is not a literal table, the reader **falls back to the largest literal table in the file** (sorted by top-level key count, `local` preferred), and the `note` says which table was chosen and what other candidates exist; **`table="<name>"`** selects one explicitly.
+- **When no data table can be read, it errors out** (it used to silently return a single `__expr` record — looking like "this file has only one entry", which blocked a whole class of tasks). Two criteria: ① there is no candidate at all; ② every record of the chosen table has **only runtime-expression fields** (`__expr`/`__fn`). The error states the reason and points to the `table=` / `format=` escape hatches (listing candidate names and key counts when candidates exist).
+- **A data table written after helper functions is still read** (fixed): top-level functions like `local function load(x) … return {} … end` are **skipped as a whole**, and a `local data = {…}` after the function parses as usual ("a few helpers first, then the data table" is a common shape; the early implementation walked into the function body, got cut short by the `return {}` inside it, and **could not read the table at all**). `table=` can likewise hit a table that comes after functions.
+- Both `en = …` and `["zh-tw"] = …` key styles are supported; **a missing language is simply missing** (no empty-string padding). No Lua is executed (`get_mod` / `io_dofile` / `pairs` are never evaluated) ⇒ tables assembled only at runtime cannot be read statically, and that is reported as an error instead of pretending to have read them.
+- **Literal arguments of function calls count as text** (measured, important): `CNumb("0","n_0_rgb")` yields `0`, `CKWord("Bleed","bleed_key")` yields `Bleed`, `loc_text("hello")` yields `hello`. Rule: **keep the first literal** (it is usually the content, sometimes a single word), **drop "key-looking" arguments** (plain identifiers/underscores such as `n_0_rgb`) and empty strings. Previously the arguments were dropped wholesale ⇒ extracted text became `"…||"`, `normalize=numbers` **systematically under-reported**, and real differences were judged same.
+- A single-line inline `text:return { ["k"]={…} }` is also sniffed as `lua` (it used to require `{` on its own line and was misdetected as properties).
 
-### glob 的坑（`**/` 与"静默少文件"）
-- **`**/` 匹配 0 层目录**：`Main_Modules/**/*.lua` 同时含 `Main_Modules/*.lua` 与 `Main_Modules/TALENTS/*.lua`（修正：以前 `**/` 被译成 `.*/`，那个斜杠要求至少一层 ⇒ **静默漏掉整层文件**）。
-- **用了 glob 就始终回显解析到几个文件**：只匹配到 1 个会明确提示"确认不是写窄了"。
-- **glob 里个别文件读不出不会打断整体**：跳过它并 `⚠⚠` **点名**（单个显式文件读不出则照旧硬失败 —— 那是明确要求）。
+### Glob pitfalls (`**/` and "silently missing files")
+- **`**/` matches zero directory levels**: `Main_Modules/**/*.lua` includes both `Main_Modules/*.lua` and `Main_Modules/TALENTS/*.lua` (fix: `**/` used to be translated to `.*/`, and that slash required at least one level ⇒ **silently dropping an entire level of files**).
+- **With a glob, the number of files resolved is always echoed**: a match of just 1 file gets an explicit "make sure it's not too narrow" hint.
+- **A single unreadable file inside a glob does not abort the whole run**: it is skipped and **named** in a `⚠⚠`; an explicitly named single file that is unreadable still hard-fails as before — you asked for it.
 
-### 其它
-- `filter`（键名正则）、`ci`/`trim`（值模式的键归一）、`limit`（每段展示上限，默认 50）。
-- 编码：**BOM 会被自动剥掉**；检测到非 UTF-8（GBK 等，解出大量 `U+FFFD`）会提示先转码，否则 key/值带乱码。
-- 文本来源 >300 MB 会被拒绝（先切分/用 glob 过滤/走 SQLite）；目录当来源会提示改用 glob。
+### Other
+- `filter` (key-name regex), `ci`/`trim` (key normalization in values mode), `limit` (per-section display limit, default 50).
+- Encoding: **BOM is stripped automatically**; when non-UTF-8 is detected (GBK etc., decoding into many `U+FFFD`), you are told to transcode first, otherwise keys/values carry garbled text.
+- Text sources >300 MB are refused (split them / filter with a glob / go through SQLite); a directory as a source is rejected with a hint to use a glob.
 
 ## checkpoint
 
-**存储**：`~/.dsh/checkpoints/dsh-toolkit/`（**全局**，跨工作区共用一个索引）。
+**Storage**: `~/.dsh/checkpoints/dsh-toolkit/` (**global**, one shared index across workspaces).
 
-### 关键语义
-- `checkpoint action:"create"`：记录工作区清单 + 会话日志 + 配置文件。**排除机制**：`exclude` 参数（裸名 = 任意层级的同名段，含 `/` = 路径前缀，支持 `*.log` 通配）+ 工作区根的 `.dsh-checkpoint-ignore`（每行一个模式，`#` 注释）。
-  带大参考资料（数据集、依赖缓存、资源文件等）的工作区**务必配它**（作者本机实测样例：不排除时快照约 200 MB，把那几个大目录排除后只剩几 MB；实际体积取决于你的工作区）。
-  - **`estimate: true`**：**只走一遍并报告** `files / total / 可复制 / 只记哈希 / 耗时`，**不写任何快照** —— 多 GB 工作区先估一下再决定（作者本机实测样例：某个 15k 文件量级的工作区估到 15,060 文件 / 115 MB，其中 8,219 个只能记哈希；换机器会不同）。
-  - **`presetExclude: true`**（新增，默认关）：追加一份预设排除（`build` / `.gradle*` / `node_modules` / `.git` / `run` / `*.log` / `*.jar` / `*.tmp`）。注意 `node_modules`/`.git`/`.cache`/`dist`/`build`/`out`/`.next`/`__pycache__` 等**本来就恒定排除**。
-- **`checkpoint action:"diff"` / `checkpoint action:"restore"` 的对照树默认 = 快照记录里的工作区**（`rec.cwd`），不是"本次会话工作区"：
-  - 子目录做的快照、在别处 diff 时，会**按记录的工作区**去比（数字才是对的）；
-  - 若这次的会话工作区与记录不同，输出会**置顶提示**两个路径（避免把数字误读成"当前工作区的差异"）；要对照当前工作区请显式传 `cwd`。
-- **大文件不复制**：> `maxCopyBytes`（默认 1 MB）或超出 `maxCopyTotal`（默认 50 MB）的文件**只记 size/mtime/hash**（`stored:false`）。
-  - diff 仍**准确**（走哈希）；但 `restore` 对它们报 `not-stored (hash only)` 并**跳过**，即"回滚不了"。
-  - 降级/截断**一定有告警**（`hashOnly：N 超过单文件上限 …` / `复制预算用尽：N 个文件已降级` / `清单被文件数上限截断` / `清单是空的`）。
-- `checkpoint action:"restore"`：**默认只预览**，必须 `confirm: true` 才写盘；`files` 可限定只回滚部分路径。
-- `pruneExtra`：删除"目标目录里快照中不存在"的文件 —— **跨工作区（目标 ≠ 快照记录的工作区）会被直接拒绝**（那等于删别人一棵树）。同工作区内正常。
-- **id 前缀歧义会报错列候选**（不会猜一个），所以短前缀可能失败，给长一点即可。
-- diff/restore **跨工作区会告警**（回显两个路径）；`checkpoint action:"diff" other:"<第二个快照>"` 若两个快照来自不同工作区也会告警（比较的是相对路径）。
-- `checkpoint action:"prune" {keep: N}` 按时间保留 N 个；`{drop:[...]}` 定点删；**注意 keep/drop 是全局的**（会作用于所有工作区的快照）。
-- `checkpoint action:"list"` 每行带 `ws X MB / copied Y MB`，一眼看出哪个快照占地方。
+### Key semantics
+- `checkpoint action:"create"`: records the workspace manifest + session logs + config files. **Exclusion mechanisms**: the `exclude` parameter (bare name = matching segment at any level, containing `/` = path prefix, `*.log` globs supported) + a `.dsh-checkpoint-ignore` at the workspace root (one pattern per line, `#` comments).
+  A workspace with big reference material (datasets, dependency caches, asset files, etc.) **must configure this** (author's sample: without exclusions a snapshot was about 200 MB; excluding those few big directories left only a few MB; actual size depends on your workspace).
+  - **`estimate: true`**: **walks once and reports only** `files / total / copiable / hash-only / elapsed`, **writing no snapshot at all** — estimate first on multi-GB workspaces before deciding (author's sample: a ~15k-file workspace estimated at 15,060 files / 115 MB, of which 8,219 could only be hash-recorded; varies by machine).
+  - **`presetExclude: true`** (new, off by default): appends a preset exclusion list (`build` / `.gradle*` / `node_modules` / `.git` / `run` / `*.log` / `*.jar` / `*.tmp`). Note that `node_modules`/`.git`/`.cache`/`dist`/`build`/`out`/`.next`/`__pycache__` and similar are **always excluded anyway**.
+- **The comparison tree for `checkpoint action:"diff"` / `checkpoint action:"restore"` defaults to the workspace recorded in the snapshot** (`rec.cwd`), not "this session's workspace":
+  - A snapshot taken in a subdirectory, diffed from elsewhere, is compared **against the recorded workspace** (so the numbers are right);
+  - If this session's workspace differs from the recorded one, the output **leads with both paths** (so the numbers are not misread as "differences in the current workspace"); to compare against the current workspace, pass `cwd` explicitly.
+- **Large files are not copied**: files over `maxCopyBytes` (default 1 MB) or beyond `maxCopyTotal` (default 50 MB) are **recorded only as size/mtime/hash** (`stored:false`).
+  - diff remains **accurate** (it uses hashes); but `restore` reports them as `not-stored (hash only)` and **skips** them, i.e. "cannot be rolled back".
+  - Degradation/truncation **always raises a warning** (`hashOnly: N over the per-file limit …` / `copy budget exhausted: N files degraded` / `manifest truncated by the file-count limit` / `manifest is empty`).
+- `checkpoint action:"restore"`: **preview only by default**; writing requires `confirm: true`; `files` restricts the rollback to specific paths.
+- `pruneExtra`: deletes files "present in the target directory but absent from the snapshot" — **cross-workspace (target ≠ the snapshot's recorded workspace) is rejected outright** (that would delete someone else's tree). Fine within the same workspace.
+- **Ambiguous id prefixes error out and list the candidates** (it never guesses), so a short prefix may fail; give a longer one.
+- diff/restore **warn across workspaces** (echoing both paths); `checkpoint action:"diff" other:"<second snapshot>"` also warns when the two snapshots come from different workspaces (the comparison is by relative path).
+- `checkpoint action:"prune" {keep: N}` keeps N by time; `{drop:[...]}` deletes specific ones; **note that keep/drop are global** (they act on snapshots of all workspaces).
+- `checkpoint action:"list"` shows `ws X MB / copied Y MB` per row, so you can see at a glance which snapshot takes up space.
 
-### 自动留底（journal）
-- 宿主在 `write`/`edit`/`ast_edit` 等写操作**之前**自动把原文存进 journal（>20 MB 跳过，最多留 200 条）。
-- 留底按会话分桶；`checkpoint action:"journal"` / `checkpoint action:"journal_restore"` **默认跨所有桶**查询（显式 `sessionKey` 才会限定），列表里 `[bucket]` 标明来源。
-- 单文件回滚：`checkpoint action:"journal_restore" {path, confirm:true}`（先预览）。
+### Automatic pre-images (journal)
+- The host automatically saves the original text into the journal **before** write operations such as `write`/`edit`/`ast_edit` (files >20 MB are skipped; at most 200 entries are kept).
+- Pre-images are bucketed per session; `checkpoint action:"journal"` / `checkpoint action:"journal_restore"` **query across all buckets by default** (an explicit `sessionKey` restricts it), and `[bucket]` in the list marks the source.
+- Single-file rollback: `checkpoint action:"journal_restore" {path, confirm:true}` (preview first).
 
-### 命令
-`/checkpoint [note <text> | list | diff <a> <b>]`、`/rewind [preview] <id|latest> [confirm]`。
-命令没有工具那样的会话上下文，工作区 cwd 由"最新会话"推断（拿不到会回退进程目录）。
+### Commands
+`/checkpoint [note <text> | list | diff <a> <b>]`, `/rewind [preview] <id|latest> [confirm]`.
+Commands lack the session context of tools, so the workspace cwd is inferred from the "latest session" (falls back to the process directory if unavailable).
 
 ## download
 
-**零依赖多线程下载器**（工具面收敛为**一个** `download`，`action` 选 `start` / `probe` / `status` / `cancel`）。
+**A zero-dependency multi-threaded downloader** (the tool surface is narrowed to **one** `download`, with `action` selecting `start` / `probe` / `status` / `cancel`).
 
-- **先探测再下载**：`download {url, probe:true}` 跟随重定向后报告**最终 URL / Range 是否支持 / 总大小 / 每连接吞吐 / 用的哪个代理**，
-  并给出结论 —— **多连接只在"单连接被限速"时才有用**（有些代理会按连接限速，这是典型场景；CDN 上多开线程常常反而略慢）。
-- **下载**：`download {url, to?, threads?, resume?, overwrite?, proxy?, headers?, cookie?, referer?, sha256?, mode?}`
-  - **代理语义**：`auto`（默认）= **跟随系统代理** —— 代理若在 PAC/规则模式，哪些直连、哪些走代理**由代理自己决定**（本地代理软件的规则表比手写清单靠谱）；全局模式就全走代理。需要绕过某次下载（你已确知该地址可直连）就**显式** `proxy:'direct'`；环境变量 `NO_PROXY` 也生效。
-  - **线程数默认自动**：不给 `threads` ⇒ 按 **大小档 × 实测每连接增益** 决定 ——
-    档位是**递进值 `1 / 2 / 4 / 8 / 16`**（`<1 MB→1`、`<8 MB→2`、`<64 MB→4`、`<512 MB→8`、`≥512 MB→16`）；
-    若探测显示多连接增益 `<1.8×`（瓶颈不在"每连接限速"）则**折半**；**慢链路**（多连接有效但每连接 <1 MB/s，例如经代理访问 GitHub 时）再 ×4（作者本机实测样例：20 MB 级文件 4 连接 3.8 MB/s → 16 连接 7.7 MB/s，速率随网络而变）；最后按"实际切出的片数"封顶。
-    **自动最多 16 条**（32 太容易招服务器反感），**给数字即手动**（`1` = 单流，手动可到 32）。
-    结果与 `probe` 都会写明依据：`threads=auto→8（大小档 8 + 探测显示多连接有效（合计 ≈ 4.1× 单连接））`。
-  - **收尾加速**（默认开，`tailBoost:false` 可关）：多线程下载的经典毛病是"最后一段特别慢"——
-    其他连接结束后，剩下的连接仍停留在旧的"带宽均分份额"上不回升（AB Download Manager 也有，用户的做法是暂停再继续）。
-    本工具**自动做这件事**：某块速率低于"本任务见过的最好速率"（基准优先取探测到的每连接中位速率）且持续 2 次采样 ⇒
-    **断开重连**（新连接会重新分到带宽）；若此刻还有空闲连接，顺手把剩余范围劈一半交回队列。
-    实测：复现该场景下 **13.9 s → 7.2 s**（快 1.9×），日志里能看到 `收尾重连：…`。
-  - **分块有硬下限**（用户要求"剩下的小块不能一直分"）：劈开必须满足两半都 ≥ `max(512 KB, minSplitSize)`；
-    同一块最多劈 2 次、整包最多 2048 块；碎块会被**并进相邻块**，并且落盘前做**覆盖性校验**（有空洞/有片没下完 ⇒ 报错并保留 `.part`，绝不"静默成功"）。
-  - **不支持断点续传的站点**：分段请求被忽略（返回整包 200）⇒ **自动回退单流**（清空重下并说明），不会让你手动整包重下；
-    探测阶段就能看出 `Range 支持: 否` 时直接单流。
-  - **限制连接数的站点**（"允许并发但只放 N 条"，例如要 16 条只有 4 条通）：被拒（403/429/503）⇒ **自动降并发并把该块放回队列**，
-    **绝不因此判死整个下载**；`Retry-After` 会被遵守；**记住该主机的实测上限**，同主机下次直接从上限定步（不再挨拒绝）；
-    下载过程中会保守地向上试探（近期没被拒 + 连续成功，最多 3 次），以探出真正的上限。
-  - 默认落盘 **`<会话工作区>/downloads/`**（文件名取自 URL）；**同名默认拒绝**（给 `overwrite:true` 才覆盖；上次留下的 `.part` 会被**续传**）；
-  - **模式**：`mode:'auto'`（默认）≤ 32 MB 前台跑完直接给结果，更大**自动转后台**并返回 job id；也可显式 `foreground` / `background`；
-  - **续传**：数据在 `<to>.part`、进度在 `<to>.part.manifest.json`（每块 start/end/done）；续传前比对 `finalUrl/total/etag/last-modified`，**远端变了就重来**；
-  - **慢片动态拆分**：某块持续低于 `lowestSpeedLimit`（默认 8 KB/s）⇒ 把它剩余范围劈开、后半段扔回队列给别的连接 ⇒ **卡住的连接不再拖住整包**；
-  - **收尾**：长度校验 + **无条件自算 sha256**（给了 `sha256` 就比对，不符则删 `.part`）通过后才原子改名 —— 目标路径上不会出现半成品；
-  - **代理**：`proxy:'auto'`（默认）＝ **探测到代理就用、没探测到就直连**（Windows 读注册表项与 PAC，其他平台读环境变量，另有常见本地端口兜底；若你使用本地代理软件，可在它里面打开"系统代理"开关）；也可显式给出你在用的代理，例如 `http://127.0.0.1:7890`（7890 是常见的 mixed 端口，不保证）或 `socks5h://user:pass@127.0.0.1:7891`（SOCKS5 远程解析+认证）；`proxy:'direct'` 强制直连。**代理连不上会明确报错，不会静默走直连**；
-  - **请求头**：`headers:["K: V", …]` / `cookie` / `referer`（不少 CDN 缺 UA/Referer/Cookie 就 403）。
-- **看进度**：`download action:"status" {id?|to?}` —— 速度/已下/剩余/分片/splits/代理，并识别"**worker 进程已不在但 `.part` 还在**"⇒ 报 `interrupted` 并提示可续。
-- **取消**：`download action:"cancel" {id|to, deletePart?}` —— 写取消标志让 worker 优雅停（`.part`+manifest **默认保留**可续；`deletePart:true` 才删）。
-- **不支持 Range 的服务器**：明确告知并**回退单流**，不会假装多线程。
-- 设计来源（aria2 的语义、AB Download Manager 的引擎结构，均为借鉴非复制）与"实战失败模式清单"见 `docs/DOWNLOAD.md`。
+- **Probe before downloading**: `download {url, probe:true}` follows redirects and reports **final URL / Range support / total size / per-connection throughput / which proxy was used**, and gives a verdict — **multiple connections only help when "a single connection is throttled"** (some proxies throttle per connection, the classic case; on CDNs, extra threads are often slightly slower).
+- **Download**: `download {url, to?, threads?, resume?, overwrite?, proxy?, headers?, cookie?, referer?, sha256?, mode?}`
+  - **Proxy semantics**: `auto` (default) = **follow the system proxy** — if the proxy runs in PAC/rule mode, what goes direct and what goes through the proxy **is decided by the proxy itself** (a local proxy app's rule table beats a hand-written list); in global mode everything goes through the proxy. To bypass the proxy for one download (you already know the address is directly reachable), set `proxy:'direct'` **explicitly**; the `NO_PROXY` environment variable also applies.
+  - **Thread count auto by default**: omit `threads` ⇒ decided by **size tier × measured per-connection gain** — tiers are the **progressive values `1 / 2 / 4 / 8 / 16`** (`<1 MB→1`, `<8 MB→2`, `<64 MB→4`, `<512 MB→8`, `≥512 MB→16`); if probing shows a multi-connection gain of `<1.8×` (the bottleneck is not per-connection throttling) it is **halved**; on **slow links** (multi-connection helps, but each connection is <1 MB/s — e.g. GitHub through a proxy) it is multiplied by 4 again (author's sample: a 20 MB file went from 3.8 MB/s on 4 connections to 7.7 MB/s on 16; speeds vary with the network); finally it is capped by "the number of chunks actually split". **Auto caps at 16** (32 easily annoys servers); **give a number for manual control** (`1` = single stream; manual can go up to 32).
+    Both the result and `probe` state the rationale: `threads=auto→8 (size tier 8 + probe shows multi-connection helps (total ≈ 4.1× single connection))`.
+  - **Tail acceleration** (on by default; disable with `tailBoost:false`): the classic multi-threaded download problem is "the last chunk is especially slow" — after the other connections finish, the remaining ones stay stuck on their old "equal bandwidth share" and never recover (AB Download Manager has this too; users work around it by pausing and resuming).
+    This tool **does that automatically**: when a chunk's rate falls below "the best rate seen in this job" (baseline prefers the probed median per-connection rate) for 2 consecutive samples ⇒
+    **disconnect and reconnect** (a new connection gets a fresh bandwidth share); if there are idle connections at that moment, the remaining range is split in half and handed back to the queue.
+    Measured: reproducing the scenario gave **13.9 s → 7.2 s** (1.9× faster), with `tail reconnect: …` visible in the log.
+  - **Chunking has hard lower bounds** (users asked that "the leftover small chunks must not keep splitting"): a split requires both halves ≥ `max(512 KB, minSplitSize)`; a chunk splits at most 2 times, and the whole package at most 2048 chunks; tiny chunks are **merged into a neighbour**, and before writing to disk there is a **coverage check** (a hole or an unfinished chunk ⇒ error and keep the `.part`; never a "silent success").
+  - **Sites without resume support**: range requests are ignored (a full 200 is returned) ⇒ **automatically fall back to a single stream** (clear and re-download, with an explanation), so you don't have to download the whole file again by hand; when probing already shows `Range support: no`, it goes single-stream directly.
+  - **Sites that limit connections** ("concurrency allowed, but only N at a time" — e.g. 16 requested, only 4 pass): rejected (403/429/503) ⇒ **automatically lower concurrency and put the chunk back in the queue**, **never fail the whole download over this**; `Retry-After` is respected; the **measured host limit is remembered**, and the next run against the same host starts at that limit (no longer getting rejected); during a download it probes upward conservatively (no recent rejections + consecutive successes, at most 3 times) to find the true limit.
+  - Writes to **`<session workspace>/downloads/`** by default (file name taken from the URL); **an existing name is refused by default** (`overwrite:true` to overwrite; a `.part` left by a previous run is **resumed**);
+  - **Mode**: `mode:'auto'` (default) runs in the foreground and returns the result directly for ≤ 32 MB, and **switches to the background automatically** for larger files, returning a job id; `foreground` / `background` can also be forced;
+  - **Resume**: data in `<to>.part`, progress in `<to>.part.manifest.json` (start/end/done per chunk); before resuming it compares `finalUrl/total/etag/last-modified`, and **restarts if the remote changed**;
+  - **Dynamic split of slow chunks**: when a chunk stays below `lowestSpeedLimit` (default 8 KB/s) ⇒ its remaining range is split and the second half is thrown back into the queue for other connections ⇒ **a stuck connection no longer holds up the whole file**;
+  - **Finish**: only after the length check + **unconditional self-computed sha256** (compared if `sha256` was given; mismatch deletes the `.part`) pass is the file atomically renamed — no half-finished file ever appears at the target path;
+  - **Proxy**: `proxy:'auto'` (default) = **use a proxy if one is detected, otherwise connect directly** (on Windows it reads registry entries and PAC; on other platforms environment variables; plus common local ports as a fallback; if you use a local proxy app, turn on its "system proxy" switch); you can also give the proxy you are using explicitly, e.g. `http://127.0.0.1:7890` (7890 is a common mixed port, not guaranteed) or `socks5h://user:pass@127.0.0.1:7891` (SOCKS5 remote resolution + auth); `proxy:'direct'` forces a direct connection. **An unreachable proxy is a clear error; it never silently goes direct**;
+  - **Headers**: `headers:["K: V", …]` / `cookie` / `referer` (many CDNs return 403 without the right UA/Referer/Cookie).
+- **Progress**: `download action:"status" {id?|to?}` — speed/done/remaining/chunks/splits/proxy, and it recognizes "**the worker process is gone but the `.part` is still there**" ⇒ reports `interrupted` with a hint that it can be resumed.
+- **Cancel**: `download action:"cancel" {id|to, deletePart?}` — writes a cancel flag so the worker stops gracefully (`.part` + manifest are **kept by default** so it can be resumed; only `deletePart:true` deletes them).
+- **Servers without Range support**: clearly reported and **falls back to a single stream**; it never pretends to be multi-threaded.
+- Design sources (aria2's semantics, AB Download Manager's engine structure — borrowed, not copied) and the "battle-tested failure-mode list" live in `docs/DOWNLOAD.md`.
+
 ## session
 
-从多帧 zstd 会话日志里读历史（**要解析会话日志就用这些，别再写临时脚本**）。
+Reading history from multi-frame zstd session logs (**use these whenever you need to parse session logs; don't write ad-hoc scripts again**).
 
-- `session_list`：默认列**所有**工作区的会话（每行带 slug）；`cwd=` 只列该工作区。
-  - **谓词筛选**：`where:{empty, noTitle, olderThanDays, minBytes, maxBytes, integrity}`（全部可选、AND）。`empty` = 无 user/assistant 消息且 ≤6 事件；`integrity` 取 `ok | torn | unreadable`。
-  - **重列按需**：`fields:[...]` 里点 `events/turns/messages/title/integrity/lastUserAt` 才会解码日志（一次遍历，结果按**路径+大小+mtime**缓存到 `$DSH_HOME/dsh-toolkit/session-index.json`）。实测：全库 129 份 / 321 MB 首扫 **12.7 s**（最慢单份 3.6 s），命中缓存后只 stat（**0.8 ms**）⇒ **不要**把重列当默认列用。
-  - `sort: mtime|bytes|events`（`events` 需要重列）、`offset` 分页。
-  - ⚠️ **`integrity` 只报"坏帧"（`torn`）与"读不出事件"（`unreadable`），不报 `seq` 缺号** —— 这个判据被真数据推翻过：子代理会话的 seq 来自**父会话计数器**；早于 v4 的日志用的是**宿主全局**序号（实测一份 16.9 万事件的会话 seq 一路跳到 **2,494,494**，而它能完整解码、`session_read` 照常可用）；fork/seed 会话还会把父事件按原 seq 重放进前缀。按"缺号数"报坏只会得到几百万条噪音，所以传 `integrity:"gaps"` 会被**引导拒绝**。
-- `session_read`（**给 `pattern` = 正则过滤事件；不给 = 看最后 `tail` 条**）/ `_diff` / `_export`：`session` 可给 id、id 前缀或 `last`。
-  - **跨会话检索**：`scope:"workspace"|"all"`（默认 `"session"`）—— 按会话分组输出"显示 N / 共 M"，受 `limit`（总命中）与 `maxHitsPerSession`（默认 5）双上限 + **10 s 时间预算**约束，提前结束时必须外显原因。实测：本工作区 3 份 / 7.7 万事件 **2.9 s**；全库首扫 12.7 s ⇒ 先用 `scope:"workspace"` 或把 `pattern` 写窄。
-  - **`last` 的语义 = "调用方会话工作区里最新的会话"**（不是全局最新）。输出首行方括号里会写明依据与对照：`［last 按调用方会话工作区解析：<cwd>；全局最新是 <id>@<slug>］`；若本会话恰好就是全局最新，它会**明说"此例无法区分作用域"**，别把它当验证结论。
-  - 显式给 id **不受 cwd 限制**（可跨工作区读）；显式 `cwd` 会覆盖默认。
-- **坏帧会外显**：`⚠ 有 N 帧解码失败（内容可能不完整）` —— 见到就别把结果当完整日志。
-- `session_diff` 是**哈希对齐**（不是 LCS），十几万事件也是百毫秒级；`maxItems` 控制每段展示行数。
-- `session_list {kind:"subagents"}`（已并入，原 session_catalog）：**子代理/catalog 登记表** —— 一次调用列出某会话派过的子代理：`childId` / `mode`(`one-shot`/`continuable`) / `label` / 创建时间 / 登记次数 / **子代理会话目录是否还在** / 体量 / **gc-backup 是否有备份**，末尾给"彻底丢失 N 个"的汇总与幽灵行告警。
-  - 真实数据一眼看出问题：某父会话 17 个 child 全部不在 ⇒ 11 个能从 `~/.dsh/subagent-gc-backup` 救回，**6 个已彻底丢失**（App 里那句"幽灵子代理行"就是这么来的）。
-  - 它是处置流程的**第一步**，替代每个会话现写解码脚本；旧脚本的两个坑它都避开了：把 catalog 事件当**快照数组**解析（真实形状是**一条事件一个 child**）、工作区 slug 硬编码。
-  - ⚠️ **只读**。真要动会话日志，先看铁律 #1（断 `seq` ⇒ 会话再也打不开）。
-- `session_export` 写 `.jsonl`（一行一事件）或 `.md`（可读摘要），目标目录必须已存在。
+- `session_list`: lists sessions from **all** workspaces by default (each row carries a slug); `cwd=` restricts to one workspace.
+  - **Predicate filters**: `where:{empty, noTitle, olderThanDays, minBytes, maxBytes, integrity}` (all optional, ANDed). `empty` = no user/assistant messages and ≤6 events; `integrity` takes `ok | torn | unreadable`.
+  - **Heavy columns on demand**: only pointing `fields:[...]` at `events/turns/messages/title/integrity/lastUserAt` decodes logs (one pass; results cached by **path+size+mtime** in `$DSH_HOME/dsh-toolkit/session-index.json`). Measured: a whole store of 129 sessions / 321 MB first scan **12.7 s** (slowest single 3.6 s); a cache hit only stats (**0.8 ms**) ⇒ **don't** make heavy columns your default listing.
+  - `sort: mtime|bytes|events` (`events` requires the heavy columns), `offset` for paging.
+  - ⚠️ **`integrity` only reports "torn frames" (`torn`) and "undecodable events" (`unreadable`), not `seq` gaps** — real data disproved that criterion: subagent sessions take seq from the **parent session counter**; logs older than v4 used the **host-global** sequence (one measured session with 169k events had seq jump to **2,494,494**, yet decoded completely and `session_read` worked normally); fork/seed sessions replay parent events into the prefix with their original seq. Reporting on "number of gaps" would produce millions of false positives, so `integrity:"gaps"` is **rejected with guidance**.
+- `session_read` (with `pattern` = regex filter on events; without = the last `tail` events) / `_diff` / `_export`: `session` may be an id, an id prefix, or `last`.
+  - **Cross-session search**: `scope:"workspace"|"all"` (default `"session"`) — grouped by session, prints "showing N / M total", bounded by both `limit` (total hits) and `maxHitsPerSession` (default 5) + a **10 s time budget**; if it stops early, the reason is always stated. Measured: this workspace's 3 sessions / 77k events in **2.9 s**; full-store first scan 12.7 s ⇒ use `scope:"workspace"` first or narrow `pattern`.
+  - **`last` means "the newest session in the caller's workspace"** (not the global newest). The first output line states the basis and the contrast in brackets: `[last resolved by caller workspace: <cwd>; global newest is <id>@<slug>]`; if this session happens to be the global newest, it **explicitly says "this example cannot distinguish the scopes"** — don't cite it as verification.
+  - An explicit id is **not restricted by cwd** (can read across workspaces); an explicit `cwd` overrides the default.
+- **Torn frames are surfaced**: `⚠ N frames failed to decode (content may be incomplete)` — seeing it means don't treat the result as a complete log.
+- `session_diff` is **hash-aligned** (not LCS), still sub-second with 100k+ events; `maxItems` controls the number of displayed rows per section.
+- `session_list {kind:"subagents"}` (merged in; formerly session_catalog): **the subagent/catalog registration table** — lists, in one call, the subagents a session spawned: `childId` / `mode` (`one-shot`/`continuable`) / `label` / creation time / registration count / **whether the subagent session directory is still there** / size / **whether gc-backup has a copy**, ending with a "N completely lost" summary and a ghost-row warning.
+  - Real data makes the problem obvious at a glance: for one parent session, all 17 children were gone ⇒ 11 could be rescued from `~/.dsh/subagent-gc-backup`, **6 were completely lost** (that's where the "ghost subagent rows" in the App come from).
+  - It is the **first step** of the triage workflow and replaces writing a decode script per session; the old scripts hit two pitfalls it avoids: parsing catalog events as a **snapshot array** (the real shape is **one child per event**), and hard-coding the workspace slug.
+  - ⚠️ **Read-only**. If you really need to modify session logs, read rule #1 first (breaking `seq` ⇒ the session can never open again).
+- `session_export` writes `.jsonl` (one event per line) or `.md` (readable digest); the target directory must already exist.
 
 ## ast
 
-- 只读：`ast_search`、`ast_dump_tree`、`ast_test_rule`（YAML 规则）、`toolkit_help`（**写复杂规则前先取帮助**，规则主题 `workflow/rule-object/atomic/relational/composite/metavariables/full` 主题）。
-  - `ast_search` 两种模式：
-    - **内联**：`source` + `language` + `pattern`（只解析给你的文本）；
-    - **文件**：`paths: ["src/**/*.java", "lib/"]` —— **语言按扩展名自动判定**（可用 `language` 覆盖），结果为 `file` + 1-based 行列 + 片段，用于回答"**这种结构在哪**"（扫描文件数上限 500，超过会 `limitReached`）。两种模式互斥（同给会报错）。
-    - **0 命中时渲染会附"常见原因"**（pattern 不是完整节点 / 语言选错 / 把路径传给了 `source` / 该先看帮助），避免白跑一轮。
-  - 输入有上限（内联源码 2M 字符、匹配数 ≤200、单条文本 ≤2 万字符、树节点 ≤5000、规则 YAML ≤200KB）。
-  - **依赖目录默认不搜，但会明说**：`node_modules` 默认跳过（依赖目录多半是噪声），输出里会写"已跳过 N 个 node_modules 目录"。
-    要连它一起搜就加 `include_vendored:true`；**或者把那个 node_modules 路径直接写进 `paths`**（显式写了就自动放行）。
-    注意 `vendor/`、`dist/` **不**默认排除 —— Go / PHP 的 `vendor/` 是源码；要排除请写进工作区根的 `.gitignore`（遍历器会读）或用 glob 指定。
-  - **跳过的文件有总数**：`skipped` 只列前 10 条明细，`skippedCount` 给**总数**（"跳过 300 个"和"跳过 10 个"不能长得一样）；
-    差额超过明细条数时输出还会补一句"另有 N 个文件被跳过"。常见原因：扩展名不支持、单文件超过大小上限、读不了。
-  - **`ast_search` 是只读工具的入口**（`action` 驱动，默认 `grep`）：`action:"grep"` = 上面说的结构化搜索；
-    **`action:"diff"` = 整文件替换前先看一眼**（不落盘、不入栈）：给 `paths`（**恰好一个文件**）+ `content`（你要写进去的内容），
-    返回 `[路径] +N −M 行  rev 旧 → 新` 表头 + unified diff（±3 行上下文、`@@` 块、超 240 行折叠）+ before/after 的字节数/行数/revision。
-    **什么时候用它**：生成式/整文件重写（**没有 pattern 可跑**，`ast_edit.preview` 覆盖不到）；有 pattern 的改动仍用 `preview`（它还带残留护栏）。
-    **三个保真细节**：① 比较前**行尾归一并另行说明**（CRLF 文件 vs LF 内容不会报"每行都改了"；正文相同、只有行尾不同会单独报 `eolOnly`）；
-    ③ **只差结尾换行**也单独报 `tailOnly`（行 diff 看不见它，但真写下去会少/多一个换行 —— 以前这里会误报"无差异"）；
-    ② **BOM 当文件元数据**：比较正文，但 `after.revision` 按"写进去之后的字节"算（所以和别的工具的 revision 口径一致）。
-  - **一页 500 文件，超了可以续**：paths 模式每页最多搜 500 个文件（按路径排序，**顺序稳定**）。撞上限时结果里给 `limitReached: true` + **`nextOffset`**，
-    输出还会写明"用 offset:N 接着搜"；把这个值传回 `offset` 就取下一页（**不重不漏**），没有下一页时不给该字段。
-    注意区分两件事：**文件分页**（`limitReached`/`nextOffset`）与**页内命中截断**（`truncated`，由 `max_matches` 决定，默认 50、上限 200 —— 想一次看全就先调大它）。
-  - **匹配文本默认只给首行**（`text_mode`）：`line`（默认）= 只给节点首行（多行节点会被压成一行并标 `truncated`）、`node` = 整段节点原文（旧行为）、`none` = 不给 `text`（只要 file/line/kind 的清单）。
-    **为什么**：同一次查询（20 条命中）实测 **`line` 1,503 token vs `node` 2,395（−37%）、`none` 864（−64%）** —— 多行节点原文是这条工具里最贵的东西，而"这种结构在哪"通常只需要位置 + 首行。
-    要看完整上下文/准备整段改写时再显式 `text_mode:"node"`；只统计数量就 `"none"`。没要 `capture_names` 时也不会输出空的 `captures` 字段。
-- 改写：`ast_edit` —— **`paths` 必填**（缺省 = 整个会话工作目录，历史上因此误改过 200 个文件）。
-  流程固定：`preview`（拿到 `stagedId`）→ **确认它回报的目标文件数** → `apply {stagedId}` 或 `reject {stagedId}`。
-  apply 会**校验过期**（替换数/逐文件计数与预览不符、或文件已被改动 ⇒ 拒绝执行）；落盘是**原子写**（临时文件 + rename）；符号链接解到真实路径、POSIX 权限位保留。
-  - **写入有独占锁**：落盘前先拿锁（`O_EXCL`），**持锁后再读 → 核 sha256 → 原子发布** —— 别人正好在这时写入不会被静默盖掉。
-    锁文件按目标路径哈希放**系统临时目录**，**目标目录不会多出任何文件**；用完即删，超过 30 s 的陈旧锁（上次异常退出）会被抢一次；真有人持锁就明确报错。
-  - **失败会说清"写没写进去"**：写盘阶段失败的错误里带 `effectState: none | applied | unknown`（`applied` 时列出已写入的文件，并提示"部分改写状态：修好原因后重新 preview + apply 续做"）。
-  - **预览会折叠，但不会隐瞒**：改动小（≤ 12 处）逐处列 `-行:列 旧` / `+行:列 新`；改动大就改成**按文件汇总**（路径只出现一次、每文件列前 3 处、其余写"……其余 N 处未列出"），末行仍给 `共 N 处 / M 个文件`。
-    要逐处核对就加 `previewDetail:"full"`；想更早折叠用 `previewDetail:"summary"`。**为什么**：逐处两行会随命中数线性增长（一次 3 文件 48 处 ≈ 4,951 字符 / 147 行，其中大半是重复路径），而预览的价值在"看清改什么"，不在"数行数"。
-  ⚠️ **模板里用 `$$$BODY` 这类"整段变量"会把多行结构压成一行**（ast-grep 模板的固有行为，预览会用 `⚠ … 把多行结构压成一行` 点名）；只想改小片段就把模板写窄。
-- **`ast_test_rule` 的输出是一行/命中**（`rule @ STDIN 行:列-行:列 · 命中文本 [A=a B=1]`）：值本身仍是上游 JSON，
-  但渲染不再整段打印（实测一条命中 331 → **29 tok**）。0 命中会给可操作建议（先查 `pattern`/`kind`，用 `inside`/`has` 时加 `stopBy: end`）。
-- 改写引擎是**进程内**的（`@ast-grep/napi` + 语言包），**不需要、也不认任何外部二进制或二进制路径配置**；未知扩展名的文件会被跳过并在结果里**说明**；`exec.signal` 支持中止（宿主不传也能跑）。
+- Read-only: `ast_search`, `ast_dump_tree`, `ast_test_rule` (YAML rules). For complex rules, first load the **`dsh-toolkit-ast-rules`** host skill — the ast-grep rule guide (MIT-attributed), covering `workflow/rule-object/atomic/relational/composite/metavariables/full` (load it by name with the host `skill` tool).
+  - `ast_search` has two modes:
+    - **Inline**: `source` + `language` + `pattern` (parses only the text you give it);
+    - **Files**: `paths: ["src/**/*.java", "lib/"]` — **language is detected from the extension** (override with `language`), results are `file` + 1-based line/column + snippet, answering "**where is this structure**" (scan limit 500 files; exceeding it sets `limitReached`). The two modes are mutually exclusive (giving both is an error).
+    - **On 0 hits the render adds "common causes"** (pattern is not a complete node / wrong language / a path was passed as `source` / the rule guide should have been loaded first), so you don't waste a round.
+  - Input limits (inline source 2M characters, matches ≤200, single text ≤20k characters, tree nodes ≤5000, rule YAML ≤200KB).
+  - **Dependency directories are not searched by default, but that is stated explicitly**: `node_modules` is skipped by default (dependency directories are mostly noise), and the output says "skipped N node_modules directories". To search it too, add `include_vendored:true`; **or put that node_modules path directly in `paths`** (an explicit path is automatically allowed). Note that `vendor/` and `dist/` are **not** excluded by default — Go/PHP `vendor/` is source; exclude them via the workspace-root `.gitignore` (the walker reads it) or an explicit glob.
+  - **Skipped files have a total count**: `skipped` lists only the first 10 details, `skippedCount` gives **the total** ("skipped 300" and "skipped 10" must not look the same); when the difference exceeds the detail count, the output adds "N more files were skipped". Common reasons: unsupported extension, file over the size limit, unreadable.
+  - **`ast_search` is the entry point for read-only inspection** (`action`-driven, default `grep`): `action:"grep"` = the structured search above; **`action:"diff"` = a look before a whole-file replacement** (writes nothing, stages nothing): give `paths` (**exactly one file**) + `content` (what you want to write), and it returns a `[path] +N −M lines rev old → new` header + a unified diff (±3 lines of context, `@@` hunks, folding beyond 240 lines) plus before/after byte counts / line counts / revision.
+    **When to use it**: generative / whole-file rewrites (**no pattern to run**, so `ast_edit.preview` cannot cover them); changes with a pattern still use `preview` (it also carries the residue guard).
+    **Three fidelity details**: ① before comparing, **line endings are normalized and reported separately** (a CRLF file vs LF content is not reported as "every line changed"; identical bodies differing only in EOL are reported separately as `eolOnly`); ③ **a trailing-newline-only difference** is also reported separately as `tailOnly` (a line diff can't see it, yet writing would add/remove a newline — this used to be misreported as "no differences"); ② **BOM is treated as file metadata**: the body is compared, but `after.revision` is computed from the bytes as written (so it matches other tools' revision basis).
+  - **500 files per page, and you can continue past the limit**: paths mode searches at most 500 files per page (sorted by path, **stable order**). Hitting the limit returns `limitReached: true` + **`nextOffset`**, and the output says "use offset:N to continue"; pass that value back as `offset` for the next page (**no duplicates, no gaps**); when there is no next page the field is absent.
+    Distinguish two things: **file paging** (`limitReached`/`nextOffset`) and **in-page hit truncation** (`truncated`, controlled by `max_matches`, default 50, max 200 — raise it first if you want everything in one look).
+  - **Match text is the first line only by default** (`text_mode`): `line` (default) = only the node's first line (multi-line nodes are collapsed to one line and marked `truncated`), `node` = the whole node source (old behaviour), `none` = no `text` at all (just a list of file/line/kind).
+    **Why**: the same query (20 hits) measured **`line` 1,503 tokens vs `node` 2,395 (−37%), `none` 864 (−64%)** — multi-line node source is the most expensive thing in this tool, and "where is this structure" usually only needs a position + first line.
+    Use `text_mode:"node"` explicitly when you need full context or plan to rewrite the whole node; `"none"` when you only need counts. The empty `captures` field is also omitted when `capture_names` isn't requested.
+- Rewriting: `ast_edit` — **`paths` is required** (omitting it means the entire session working directory; historically that caused 200 files to be modified by mistake).
+  The flow is fixed: `preview` (get a `stagedId`) → **confirm the target file count it reports** → `apply {stagedId}` or `reject {stagedId}`.
+  apply **validates staleness** (replacement count / per-file counts differ from the preview, or a file has changed ⇒ refuse to run); writes are **atomic** (temp file + rename); symlinks are resolved to their real path and POSIX permission bits are preserved.
+  - **Writes take an exclusive lock**: acquire the lock (`O_EXCL`) before writing, then **read → verify sha256 → atomically publish** — a concurrent write by someone else will not be silently overwritten.
+    Lock files are placed in the **system temp directory**, named by a hash of the target path, so **no extra files appear in the target directory**; they are deleted when done, and a stale lock older than 30 s (from a previous abnormal exit) is taken over once; if someone really holds the lock, you get a clear error.
+  - **Failures say whether the write landed**: errors from the write phase carry `effectState: none | applied | unknown` (with `applied` it lists the files already written and says "partial rewrite state: fix the cause, then preview + apply again to continue").
+  - **The preview folds, but does not hide**: small changes (≤ 12 sites) list each site as `-line:col old` / `+line:col new`; large changes switch to **per-file summaries** (the path appears once, the first 3 sites per file are listed, the rest as "… N more sites not listed"), and the last line still gives `N sites total / M files`.
+    For site-by-site checking add `previewDetail:"full"`; to fold sooner use `previewDetail:"summary"`. **Why**: listing two lines per site grows linearly with hits (once 3 files / 48 sites ≈ 4,951 characters / 147 lines, most of it repeated paths), while the value of a preview is "see clearly what changes", not "count lines".
+  ⚠️ **Using whole-segment metavariables like `$$$BODY` in a template collapses multi-line structures onto one line** (inherent ast-grep template behaviour; the preview names it with `⚠ … collapses a multi-line structure onto one line`); to change only a small fragment, keep the template narrow.
+- **`ast_test_rule` output is one line per hit** (`rule @ STDIN line:col-line:col · matched text [A=a B=1]`): the value itself is still upstream JSON, but the rendering no longer prints it in full (a measured hit went from 331 → **29 tok**). On 0 hits it gives actionable advice (check `pattern`/`kind` first; add `stopBy: end` when using `inside`/`has`).
+- The rewrite engine is **in-process** (`@ast-grep/napi` + language packages) and **needs and recognizes no external binary or binary-path configuration**; files with unknown extensions are skipped and **explained** in the result; `exec.signal` supports abort (it also runs when the host passes none).
 
-### 改名 / 全局文本替换：用 `mode:"literal"`，不要用 AST pattern
-- **为什么**：AST pattern 只匹配**语法位置**。裸标识符 pattern `ResourceLocation` 能命中 `import`、类型声明、参数类型，却**命中不到限定/作用域用法** ——
-  `X.foo()`、`X::m`（方法引用）、`instanceof X`（实测 Java：**6 处里只中 3 处**）。直接 apply 就是"新旧名混用"的**静默半成品**，只有编译才发现 ⇒ 比不改更危险。
-- **怎么用**：`ast_edit { mode:"literal", ops:[{ pat:"ResourceLocation", out:"Identifier" }], paths:[...] }` —— 按 **token 边界**做字面替换，**一条规则覆盖 import / 限定名 / 方法引用 / instanceof**，任何文本文件都能改（不要求已知语言、不需语言包）。
-  - `wordBoundary`（默认 `true`）：`Old` **不会**误伤 `OldSuffix`；要"纯子串替换"（连带改同前缀的名字，等价宿主 `replace_all`）就设 `wordBoundary:false`。
-  - 边界只加在贴着单词字符的那一侧 ⇒ `import a.b.C;` 这种以 `;` 结尾的 pattern 也能匹配。
-- **覆盖率 + 事后校验（默认就有，不必记参数）**：凡是能定义"应当消失的旧文本"的规则（literal 规则、单个标识符的 structural 规则、无元变量的字面 pattern），预览会打：
-  `覆盖情况：规则 "ResourceLocation" → "Identifier"（structural）命中 3 / 全文出现 6` ＋ `⚠ 仍有 3 处未改到（A.java:4、A.java:5 …）`。
-  - **apply 时残留 > 0 默认直接拒绝**（`force:true` 才强推）—— 这是"不许静默半成品"的硬闸门。
-  - **0 命中但文本存在**时（例：`import a.b.C;` 作 structural pattern ⇒ 命中 0 / 全文 1）会点名"节点上下文不对"，并建议改用 literal。
-  - 含元变量的规则（`const $A = $B;`）无法定义"旧文本"⇒ 会**明说未做覆盖统计**（别把"没警告"当成"已校验"）。
-- **后置条件 `verify`（最通用的形态）**：`verify:[{ text:"ResourceLocation", expect:0 }]` —— 改写后该文本必须恰好出现 N 次（默认 0），**对含元变量的规则同样有效**；不满足则 apply 被拒（同样可用 `force` 推翻）。适合"删掉某 API 后不该再有它的调用"这类断言。
-- **`import a.b.C;` 这类 pattern 的现状**：作为 **structural** pattern **匹配不到**（AST 里它是 statement/节点形态，与 pattern 的节点类型对不上）⇒ 命中 0 但文本存在，工具会点出来；要改 import 行就用 **literal 模式**（或只写标识符让 literal 去覆盖）。
+### Renames / global text replacement: use `mode:"literal"`, not AST patterns
+- **Why**: AST patterns only match **syntactic positions**. A bare-identifier pattern `ResourceLocation` hits `import`, type declarations and parameter types, but **not qualified/scoped usages** — `X.foo()`, `X::m` (method reference), `instanceof X` (measured in Java: **only 3 of 6 sites matched**). Applying directly produces a **silent half-done rename** with old and new names mixed, discovered only at compile time ⇒ more dangerous than not changing anything.
+- **How**: `ast_edit { mode:"literal", ops:[{ pat:"ResourceLocation", out:"Identifier" }], paths:[...] }` — literal replacement on **token boundaries**, **one rule covering import / qualified names / method references / instanceof**, and it edits any text file (no known language or language package required).
+  - `wordBoundary` (default `true`): `Old` does **not** accidentally hit `OldSuffix`; for a "plain substring replace" (also renaming same-prefix names, equivalent to the host's `replace_all`) set `wordBoundary:false`.
+  - Boundaries are added only on the side adjacent to a word character ⇒ a pattern ending in `;` like `import a.b.C;` matches too.
+- **Coverage + post-check (on by default, no parameter to remember)**: for any rule that can define "the old text that should disappear" (literal rules, single-identifier structural rules, literal patterns with no metavariables), the preview prints:
+  `coverage: rule "ResourceLocation" → "Identifier" (structural) matched 3 / 6 total occurrences` + `⚠ still 3 sites unedited (A.java:4, A.java:5 …)`.
+  - **At apply, residue > 0 is rejected by default** (`force:true` overrides) — the hard gate against "silent half-done work".
+  - **0 hits while the text exists** (e.g. `import a.b.C;` as a structural pattern ⇒ 0 hits / 1 occurrence in the file) names "wrong node context" and suggests literal mode.
+  - Rules containing metavariables (`const $A = $B;`) cannot define "old text" ⇒ they **explicitly say no coverage statistics were computed** (don't read "no warning" as "verified").
+- **Postcondition `verify` (the most general form)**: `verify:[{ text:"ResourceLocation", expect:0 }]` — after the rewrite the text must occur exactly N times (default 0), and it **works for rules with metavariables too**; if not satisfied, apply is rejected (again overridable with `force`). Good for assertions like "after removing an API there should be no calls to it left".
+- **Current status of patterns like `import a.b.C;`**: as a **structural** pattern it **does not match** (in the AST it is a statement/node shape, and the node types don't line up with the pattern) ⇒ 0 hits while the text exists, which the tool points out; to change import lines use **literal mode** (or just write the identifier and let literal cover it).
 
 ## gotchas
 
-- **`ast_edit` 的残留数只统计"原始文件里没被本次改写覆盖到的旧文本"**（口径已修正）：`残留 = 原文出现数 − 命中数`。所以"保留锚点"式改写（替换文本里含旧文本，例如在 `X` 前插一句、给集合加一项但保留原项）**不再**被误判成漏改；反过来，`X.foo()` / `X::m` / `instanceof X` 这类**原文里**存在、AST pattern 命中不到的限定用法**仍然**会被报出来并默认拒绝 apply —— 拒绝时先看它列出的行号（来自原始文件），确认无误再 `force:true`。
+- **`ast_edit`'s residue count only counts "old text in the original file that this rewrite did not cover"** (the definition was corrected): `residue = original occurrences − hits`. So "anchor-preserving" rewrites (where the replacement text contains the old text, e.g. inserting a sentence before `X`, or adding an item to a collection while keeping the original item) are **no longer** misreported as missed edits; conversely, qualified usages that exist **in the original text** but are not matched by the AST pattern, such as `X.foo()` / `X::m` / `instanceof X`, are **still** reported and block apply by default — when that happens, look at the line numbers it lists (from the original file), confirm they are intended, and then `force:true`.
 
-我们实际踩过、且在输出里有护栏的那些（看到提示照做即可）：
+Things we actually hit, and where the output now has guardrails (when you see a hint, follow it):
 
-1. **0 结果 = 先修输入**：`table_diff` 的 `⚠⚠`、`files=0`、`records=0`，底部会给"无法比较"。绝不当成"没有差异"。
-2. **相对路径基准 = 调用方会话工作区**；跨工作区读另一个工作区的文件请给绝对路径（跨树时 `.gitignore` 不生效是预期行为）。
-3. **破坏性操作都会先预览**：`checkpoint action:"restore"`（`confirm:true`）、`checkpoint action:"journal_restore"`（`confirm:true`）、`ast_edit`（preview→apply）。别跳过预览。
-4. **歧义/跨目标的危险操作会拒绝**：checkpoint id 前缀歧义、`pruneExtra` 跨工作区 —— 报错是设计，不是 bug。
-5. **上限都可见**：文件数/复制预算/单文件大小/总量上限/展示条数，触发时一定有告警并给出数字。
-6. **只在 journal 里的东西**：`checkpoint_*` 快照与 journal 是**全局**存储；`prune`/`keep` 会影响所有工作区，要精确删除用 `drop:[...]`。
-7. **编码**：BOM 自动剥离；非 UTF-8 会告警；Windows 上别用 PowerShell 5.1 往返改 UTF-8 文本（会毁中文）。
-8. **会话日志是追加式多帧 zstd，绝不编辑事件**（加载器校验 `seq` 连续性，删事件会让会话永久打不开）；要取内容用 `session_export`。
-9. **没有 `expectedRevision` 的批量替换，别拿来改关键文件**：`ops_replace` 这类工具不带 CAS，预览与落盘之间文件可能已被改过（覆盖就没了）。改名 / 全局文本替换首选 `ast_edit {mode:"literal"}` —— 逐文件 sha256 + 独占锁 + `effectState`，预览里还会报「命中 N / 全文出现 M」。
+1. **0 results = fix the input first**: `table_diff`'s `⚠⚠`, `files=0`, `records=0` — the bottom says "cannot compare". Never treat it as "no differences".
+2. **Relative-path base = the calling session's workspace**; to read a file in another workspace, pass an absolute path (`.gitignore` not applying across trees is expected behaviour).
+3. **Destructive operations always preview first**: `checkpoint action:"restore"` (`confirm:true`), `checkpoint action:"journal_restore"` (`confirm:true`), `ast_edit` (preview→apply). Don't skip the preview.
+4. **Ambiguous or cross-target dangerous operations are refused**: ambiguous checkpoint id prefixes, `pruneExtra` across workspaces — the error is by design, not a bug.
+5. **Every limit is visible**: file count / copy budget / per-file size / total size / display count — when triggered, there is always a warning with numbers.
+6. **Things that live in the journal**: `checkpoint` snapshots and the journal are **global** storage; `prune`/`keep` affect all workspaces — for precise deletion use `drop:[...]`.
+7. **Encoding**: BOM is stripped automatically; non-UTF-8 raises a warning; on Windows don't round-trip UTF-8 text through PowerShell 5.1 (it mangles non-ASCII text).
+8. **Session logs are append-only multi-frame zstd; never edit events** (the loader validates `seq` continuity; deleting events makes the session permanently unopenable); use `session_export` to extract content.
+9. **Bulk replacement without `expectedRevision` — don't use it on critical files**: `file action:"replace"` (and any similar batch-replace tool without CAS) can have the file changed between preview and write, and the overwrite is lost. For renames / global text replacement prefer `ast_edit {mode:"literal"}` — per-file sha256 + exclusive lock + `effectState`, and the preview reports "matched N / M total occurrences".
 
 ## dsh-version-support
 
-**本插件按"一份代码支持 0.2.x / 0.3.x / 0.4.x 线"设计**，`package.json` 里声明 `engines.dsh = ">=0.2.0-rc.2 <0.5.0-0"`
-（DSH 0.2.1 起，插件**激活**前会先看 `engines.dsh`：**有这个声明就只看它**；没有才看 `@deepseek-ai/dsh` / `@deepseek-ai/dsh-*` 的 peer；
-不满足会以 `incompatible-version` **拦住安装与激活** —— 连 profile 启动都会 throw，除非对该"精确宿主版本"有豁免记录）。
+**This plugin is designed so one codebase supports the 0.2.x / 0.3.x / 0.4.x lines**, declaring `engines.dsh = ">=0.2.0-rc.2 <0.5.0-0"` in `package.json`
+(since DSH 0.2.1, a plugin's `engines.dsh` is checked **before activation**: **if the declaration exists, only it is consulted**; only when it is absent are the peer deps on `@deepseek-ai/dsh` / `@deepseek-ai/dsh-*` used;
+if it does not match, installation and activation are **blocked** as `incompatible-version` — even profile startup throws, unless there is an exemption record for that "exact host version").
 
-> ⚠️ **比的是"内核"，不是桌面版本号**（实测更正）：DSH NEXT 的桌面壳是 `2.0.22-next`，但它内置的
-> `@deepseek-ai/dsh`（内核，也就是 `dsh --version` 打印的 `0.2.2-rc.1`）才是 `engines.dsh` / peer / 豁免表比较的对象。
-> 所以看到"桌面 2.x"**不要**去放宽区间 —— 曾一度改成 `<3.0.0-0`，那是拿桌面号比错了对象，已改回。
-> 判据：`dsh --version`（= 内核版本）+ 插件管理器的 `incompatible with dsh <版本>` 日志。
+> ⚠️ **The comparison target is the "kernel", not the desktop version number** (corrected after measurement): the DSH NEXT desktop shell was `2.0.22-next`, but its bundled `@deepseek-ai/dsh` (the kernel, i.e. what `dsh --version` prints) is what `engines.dsh` / peer / the exemption table compare against.
+> So when you see "desktop 2.x" **do not** widen the range — it was once changed to `<3.0.0-0`, which compared the wrong thing (the desktop number), and has been changed back.
+> Criteria: `dsh --version` (= kernel version) + the plugin manager's `incompatible with dsh <version>` log.
 
-- **族开关（默认全关）**：六族**默认全部关闭**，装完到「设置 → 工具集」按需开启（开关**即时生效**、不用重启；`toolkit_help` 常开且不可关）。**当前哪些族启用、怎么开**：问 `toolkit_help {topic:"families"}` —— 那段文案由代码生成、始终与实现一致，所以这里只指路、不复制一份（避免两处说法漂移）。
-- **已实测的线**：`0.2.0-rc.2` / `0.2.1-rc.2` / `0.2.1-rc.4`（NEXT 2.0.21 内核）/ `0.2.2-rc.1`（NEXT 2.0.22）/ `0.2.2-rc.5`（NEXT 2.0.24）/ `0.2.3-alpha.4`（NEXT 2.0.26）/ `0.3.0-rc.1`（官方 0.3.0-rc.1）/ `0.3.0-rc.2` / `0.3.0-rc.3` / `0.3.0-rc.4` / `0.3.0-rc.5` / **`0.4.0-rc.1`（官方 0.4.0-rc.1）**上均通过闸门，且**运行时**都验过（0.2.1：七段 `apply ok`、
-  五族工具实测可用、设置开关 `applies:"live"`、checkpoint 的 `fs/write-intent`/`fs/edit-intent` 留底照常触发；0.2.2：七段 `apply ok`、六族工具逐一实调、31 套件全绿）。
-  **预发布版的激活闸门是实测出来的**：`<0.3.0-0` 把 0.3.0-rc.1 挡在门外、`<0.4.0-0` 把 0.4.0-rc.1 挡在门外（预发布标识 `rc` > `0`），插件管理器报 `incompatible-version`、工具一个都没注册；放宽到下一大版本后恢复（0.3.0-rc.1 用 `<0.4.0-0`，0.4.0-rc.1 用 `<0.5.0-0`）。
-  **0.4.0-rc.1 实测**：放宽区间后 14 工具全部注册，`file`、`session_list`/`session_read`、`ast_search`/`ast_edit`、`table_peek`、`checkpoint`（journal 的 `apply_patch` 留底）、`toolkit_help`、`settings.form`、`/checkpoint`+`/rewind` 均正常。
-  0.2.1 的破坏性变更（移除 `./invariant` 导出与 `@deepseek-ai/dsh-invariants`、输入区统计行拆成 `activity`/`usage`、
-  工具展示去掉 `both`、子路径插件不再读独立 `package.json`）**本插件一条都没用到**；0.2.2 移除整组 `ops_bash`/`ops_read`/`ops_write`/`ops_grep`/`ops_glob`/`ops_discover_tools`
-  **同样一条都没用到**（受影响的是 `dsh-ops`，与本插件无关）。
-- **升级 DSH 前后怎么自查**：宿主版本一变，先确认 `engines.dsh` 的区间仍覆盖它；再重启看信标
-  （`~/.dsh/dsh-toolkit/_toolkit-load.log`）里是否七段 `apply ok`、以及设置页的族开关是否还在、`applies` 是否仍为 `live`。
-- **以后真要按版本分支时的写法**：优先**能力探测 + 回退**（例如 `ctx.get('invariants') === undefined` 时走旧路径），
-  而不是硬比版本号；只有在没有可探测信号时才用 `@deepseek-ai/dsh-app-boot` 导出的 `getDshRuntimeVersion()` 比对。
-  分支处必须写注释说明"这条分支为什么存在、在哪个宿主版本被引入/移除"。
-- **插件生态的通用教训**（写给遇到同类问题的使用者）：对付费/第三方插件，**同一版本未必两条线通用** —— 有的版本为了适配新线会
-  放弃旧线（声明精确版本区间而不是 `>=`）。升级宿主或插件前，先用目标版本跑一次兼容判定再决定钉哪个版本。
+- **Family switches (all off by default)**: all six families are **off by default**; after installing, enable the ones you need in "Settings → toolset" (switches **apply live**, no restart needed; `toolkit_check` is always on and cannot be disabled). **Which families are enabled right now, and how to enable them**: run `toolkit_check` — it reports each family's enabled/registered state, errors, slash commands, skills and dependency probes, generated from the live implementation.
+- **Tested lines**: `0.2.0-rc.2` / `0.2.1-rc.2` / `0.2.1-rc.4` (NEXT 2.0.21 kernel) / `0.2.2-rc.1` (NEXT 2.0.22) / `0.2.2-rc.5` (NEXT 2.0.24) / `0.2.3-alpha.4` (NEXT 2.0.26) / `0.3.0-rc.1` (official 0.3.0-rc.1) / `0.3.0-rc.2` / `0.3.0-rc.3` / `0.3.0-rc.4` / `0.3.0-rc.5` / **`0.4.0-rc.1` (official 0.4.0-rc.1)** all passed the gate, and were verified **at runtime** too (0.2.1: seven sections `apply ok`, the tools of the five families then available verified usable, the settings switch `applies:"live"`, checkpoint's `fs/write-intent`/`fs/edit-intent` pre-images still firing as usual; 0.2.2: seven sections `apply ok`, all six families' tools called one by one, all 31 suites green).
+  **The prerelease activation gate was measured**: `<0.3.0-0` kept 0.3.0-rc.1 out, and `<0.4.0-0` kept 0.4.0-rc.1 out (prerelease tag `rc` > `0`); the plugin manager reported `incompatible-version`, with no tools registered at all; relaxing to the next major version restored it (0.3.0-rc.1 with `<0.4.0-0`, 0.4.0-rc.1 with `<0.5.0-0`).
+  **0.4.0-rc.1 measured**: after relaxing the range all 14 tools registered, and `file`, `session_list`/`session_read`, `ast_search`/`ast_edit`, `table_peek`, `checkpoint` (journal pre-images for `apply_patch`), `toolkit_check`, `settings.form`, `/checkpoint`+`/rewind` all worked normally.
+  The breaking changes in 0.2.1 (removing the `./invariant` export and `@deepseek-ai/dsh-invariants`, splitting the input-area stats line into `activity`/`usage`, dropping `both` from tool display, subpath plugins no longer reading a standalone `package.json`) **none were used by this plugin**; the 0.2.2 removal of the whole `ops_bash`/`ops_read`/`ops_write`/`ops_grep`/`ops_glob`/`ops_discover_tools` group **likewise was not used at all** (the affected package is `dsh-ops`, unrelated to this plugin).
+- **How to check yourself before/after upgrading DSH**: when the host version changes, first confirm the `engines.dsh` range still covers it; then restart and look at the beacon (`~/.dsh/dsh-toolkit/_toolkit-load.log`) for seven sections of `apply ok`, and whether the family switches are still on the settings page and `applies` is still `live`. For the current runtime state, run `toolkit_check`.
+- **How to write version branches when you really need them**: prefer **capability probing + fallback** (e.g. take the old path when `ctx.get('invariants') === undefined`) over hard version comparisons; only use the comparison with `getDshRuntimeVersion()` from `@deepseek-ai/dsh-app-boot` when there is no probeable signal. At each branch, write a comment saying "why this branch exists and in which host version it was introduced/removed".
+- **A general lesson for the plugin ecosystem** (for users who hit the same problem): for paid/third-party plugins, **one version is not necessarily valid on both lines** — some versions drop the old line to support the new one (declaring an exact version range rather than `>=`). Before upgrading the host or a plugin, run a compatibility decision against the target version first, then decide which version to pin.
 
 ## ast-rules
 
-> **本节是上游内容的译文**：原文取自 [`ast-grep-mcp`](https://github.com/ast-grep/ast-grep-mcp) 的规则指南（**MIT**，commit `b69eb5391bd93d46ef3dec07de814c3c39675c8f`，许可全文见包根 [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md)，Copyright (c) 2024 Herrington Darkholme）。
-> 本插件对它做了三处改动：① 由独立文件 `ast-grep.mdc` **并入本文件**，并去掉 Cursor 用的 YAML frontmatter、标题整体降一级；② **译为中文**（代码、属性名、YAML 示例保持原文照抄）；③ 清理了一处排版残留。**语义以[上游原文](https://github.com/ast-grep/ast-grep-mcp/blob/main/ast-grep.mdc)为准**，如发现译文有歧义请对照原文。
-> 规则主题的小节切片依赖下面的标题 ⇒ 动标题必须同步 `lib/ast/help-topics.js` 的 `HELP_TOPICS`（`test/help-topics-selftest.mjs` 会逐个核对，找不到就报错）。
-> 其中「上游 MCP 工具用法」一节讲的是**上游 MCP** 的工具；本插件里对应的是 `ast_search` / `ast_test_rule` / `ast_dump_tree` / `ast_edit`。
+> **Attribution.** This section is adapted from the [`ast-grep-mcp`](https://github.com/ast-grep/ast-grep-mcp) rule guide (`ast-grep.mdc`), licensed under the **MIT** license (commit `b69eb5391bd93d46ef3dec07de814c3c39675c8f`, Copyright (c) 2024 Herrington Darkholme). The full license text is in the repository-root [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).
+>
+> **Our changes.** The guide was merged into `docs/TOOLKIT.md` as this `## ast-rules` section: the Cursor YAML frontmatter was removed, heading levels were adjusted to fit under `## ast-rules`, and the upstream MCP tool names were mapped to this plugin's tools (`ast_test_rule`, `ast_search`, `ast_dump_tree`, `ast_edit`). This is an English adaptation of the upstream guide, not a translation. The [upstream original](https://github.com/ast-grep/ast-grep-mcp/blob/b69eb5391bd93d46ef3dec07de814c3c39675c8f/ast-grep.mdc) is authoritative; if anything here reads ambiguously, compare with it.
+>
+> **Maintenance:** the topic slices below are keyed to these headings, so any heading change must be synced with `HELP_TOPICS` in [`lib/ast/help-topics.js`](../lib/ast/help-topics.js) (`test/help-topics-selftest.mjs` checks every one and fails if a heading is missing).
+>
+> **Note:** the "ast-grep MCP tool usage (upstream)" subsection below describes the **upstream** ast-grep-mcp tools and gives the mapping to this plugin's tools. Elsewhere in this guide, tool references use the plugin names.
 
-### 用 ast-grep 搜索代码
+### use ast-grep to search code
 
-你的任务是帮助用户编写 ast-grep 规则来搜索代码。用户会用自然语言提问，你把它翻译成 ast-grep 规则，然后借助工具开发规则、测试规则，最后在代码库里检索。
+Your task is to help users write ast-grep rules to search code.
+User will query you by natural language, and you will write ast-grep rules to search code.
 
-### 通用流程
+You need to translate the user's query into ast-grep rules.
+Then use this plugin's ast-grep tools (`ast_dump_tree`, `ast_test_rule`, `ast_search`) to develop a rule, test the rule, and search the codebase.
 
-1. 先准确理解用户的诉求：有歧义就问清楚，必要时让用户补充细节。
-2. 写一段能体现该诉求的**最简单的示例代码**。
-3. 写一条能匹配这段示例代码的 ast-grep 规则。
-4. 用示例代码**测试**这条规则是否命中（本插件里用 `ast_test_rule`）：
-   a. 不命中就删掉部分子规则，逐个排查不匹配的地方；
-   b. 如果用了 `inside` / `has` 这类关系规则，务必带上 `stopBy: end`，确保搜索一直走到该方向的尽头。
-5. 用规则去检索代码（本插件里用 `ast_search`）。
+### General Process
 
-### 写规则的技巧
+1. Clearly understand the user's query. Clarify any ambiguities and, if needed, ask the user for more details.
+2. Write a simple example code snippet that matches the user's query.
+3. Write an ast-grep rule that matches the example code snippet.
+4. Test the rule against the example code snippet to ensure it matches. Use the `ast_test_rule` tool to verify the rule.
+   a. If the rule does not match, revise the rule by removing some sub-rules and debugging the unmatching parts.
+   b. If you are using `inside` or `has` relational rules, ensure you use `stopBy: end` so the search goes to the end of the direction.
+5. Use the `ast_search` tool to search code with the rule.
 
-0. 关系规则**永远**带上 `stopBy: end`，确保搜索走到方向的尽头。
+### Tips for Writing Rules
+
+0. Always use `stopBy: end` for relational rules to ensure the search goes to the end of the direction.
 
 ```yaml
 has:
@@ -365,136 +340,140 @@ has:
   stopBy: end
 ```
 
-1. 用了关系规则却没命中时，先试着给它加上 `stopBy: end`。
-2. 结构简单、不需要复杂匹配时（比如找函数调用、变量名）用 `pattern` 就够了。
-3. 结构复杂、能拆成更小部件时用完整的 `rule`（比如"某个函数内部的调用"）。
-4. `pattern` 不好使时，先用 `kind` 定位节点类型，再用 `has` / `inside` 描述结构关系。
+1. If relational rules are used but no match is found, try adding `stopBy: end` to the relational rule to ensure it searches to the end of the direction.
+2. Use `pattern` only if the code structure is simple and does not require complex matching (e.g., matching function calls, variable names).
+3. Use a full `rule` if the code structure is complex and can be broken down into smaller parts (e.g., find a call inside a certain function).
+4. If `pattern` is not working, try using `kind` to match the node type first, then use `has` or `inside` to match the code structure.
 
-### 规则开发流程
+### Rule Development Process
 
-1. 把用户的诉求拆成若干小块。
-2. 找出能匹配这些小块的字规则。
-3. 用关系规则或组合规则把字规则拼成一条完整规则。
-4. 规则不命中示例代码时，删掉部分子规则、逐个排查。
-5. 用工具 dump AST 或 dump pattern（本插件里用 `ast_dump_tree`）。
-6. 用示例代码测试规则。
+1. Break down the user's query into smaller parts.
+2. Identify sub-rules that can be used to match the code.
+3. Combine the sub-rules into a single rule using relational rules or composite rules.
+4. If the rule does not match the example code, revise the rule by removing some sub-rules and debugging the unmatching parts.
+5. Use `ast_dump_tree` to dump the AST or dump a pattern query.
+6. Use `ast_test_rule` to test the rule against the example code snippet.
 
-### 上游 MCP 工具用法
+### ast-grep MCP tool usage (upstream)
 
-> 本节讲的是**上游 ast-grep-mcp** 的工具；本插件里的对应关系见本节开头的说明 —— `ast_dump_tree` ↔ `ast_dump_tree`，`ast_test_rule` ↔ `ast_test_rule`。
+> **Note:** this subsection describes the tools of the **upstream ast-grep-mcp**. The mapping to this plugin's tools is given below; elsewhere in this guide, tool references use the plugin names.
 
-上游 ast-grep-mcp 提供这些工具：
+ast-grep mcp has several tools:
 
-- `ast_dump_tree`：打印代码的 AST，用来调试和理解代码结构与模式。
-- `ast_test_rule`：拿一段代码试规则，确认规则能命中。
+- `dump_syntax_tree` will dump the AST of the code; this is useful for debugging and understanding the code structure and patterns.
+- `test_match_code_rule` will test a rule against a code snippet; this is useful to ensure the rule matches the code.
 
-### 规则文件格式
+Mapping to this plugin's tools:
 
-### ast-grep 规则文档（面向 AI 助手）
+| Upstream MCP tool | This plugin's equivalent |
+| :--- | :--- |
+| `dump_syntax_tree` | `ast_dump_tree` |
+| `test_match_code_rule` | `ast_test_rule` |
+| Upstream MCP code search (as used in General Process step 5) | `ast_search` |
 
-### 1. ast-grep 规则简介
+`ast_edit` is this plugin's structural rewrite tool; the upstream guide has no corresponding editing step.
 
-ast-grep 规则是对 **AST（抽象语法树）节点**做匹配与过滤的声明式描述：你写下"一个 AST 节点要满足什么条件才算命中"，它就能做**结构化**的代码检索与分析。
+### Rule Format
 
-#### 1.1 规则类别概览
+### ast-grep Rule Documentation for AI assistants
 
-为了模块化与表达力，规则分三类：
+### 1. Introduction to ast-grep Rules
 
-*   **原子规则（Atomic）**：按节点自身的属性匹配，比如代码模式（`pattern`）、节点类型（`kind`）、文本内容（`regex`）。
-*   **关系规则（Relational）**：按目标节点与其它节点的位置/从属关系匹配（`inside`、`has`、`precedes`、`follows`）。
-*   **组合规则（Composite）**：用逻辑运算（AND / OR / NOT）把别的规则拼起来（`all`、`any`、`not`、`matches`）。
+ast-grep rules are declarative specifications for matching and filtering Abstract Syntax Tree (AST) nodes. They enable structural code search and analysis by defining conditions an AST node must meet to be matched.
 
-### 2. 规则对象的结构
+#### 1.1 Overview of Rule Categories
 
-规则对象（通常是一段 YAML）是 ast-grep 识别与过滤 AST 节点的核心配置单元。
+ast-grep rules are categorized into three types for modularity and comprehensive definition:
 
-#### 2.1 总体结构与可选性
+*   **Atomic Rules**: Match individual AST nodes based on intrinsic properties like code patterns (`pattern`), node type (`kind`), or text content (`regex`).
+*   **Relational Rules**: Define conditions based on a target node's position or relationship to other nodes (e.g., `inside`, `has`, `precedes`, `follows`).
+*   **Composite Rules**: Combine other rules using logical operations (AND, OR, NOT) to form complex matching criteria (e.g., `all`, `any`, `not`, `matches`).
 
-规则对象里**每个字段都是可选的**，但至少要有一个"正向"键（例如 `kind`、`pattern`）。
+### 2. Anatomy of an ast-grep Rule Object
 
-一个节点要命中某条规则，必须满足该规则对象里**所有**已定义字段 —— 也就是隐含的逻辑 AND。
+The ast-grep rule object is the core configuration unit defining how ast-grep identifies and filters AST nodes. It's typically a YAML document.
 
-如果规则里用了依赖"先前匹配结果"的元变量，建议显式写成 `all` 组合规则，以保证执行顺序。
+#### 2.1 General Structure and Optionality
 
-**表 1：ast-grep 规则对象字段总览**
+Every field within an ast-grep Rule Object is optional, but at least one "positive" key (e.g., `kind`, `pattern`) must be present.
 
-| 字段 | 类型 | 类别 | 作用 | 示例 |
+A node matches a rule if it satisfies all fields defined within that rule object, implying an implicit logical AND operation.
+
+For rules using metavariables that depend on prior matching, explicit `all` composite rules are recommended to guarantee execution order.
+
+**Table 1: ast-grep Rule Object Properties Overview**
+
+| Property | Type | Category | Purpose | Example |
 | :--- | :--- | :--- | :--- | :--- |
-| `pattern` | String 或 Object | 原子 | 按代码模式匹配 AST 节点。 | `pattern: console.log($ARG)` |
-| `kind` | String | 原子 | 按节点类型名匹配。 | `kind: call_expression` |
-| `regex` | String | 原子 | 用 Rust 正则匹配节点文本。 | `regex: ^[a-z]+$` |
-| `nthChild` | number / string / Object | 原子 | 按在父节点子列表中的序号匹配。 | `nthChild: 1` |
-| `range` | RangeObject | 原子 | 按字符级起止位置匹配。 | `range: { start: { line: 0, column: 0 }, end: { line: 0, column: 10 } }` |
-| `inside` | Object | 关系 | 目标节点必须位于"匹配该子规则的节点"内部。 | `inside: { pattern: class $C { $$$ }, stopBy: end }` |
-| `has` | Object | 关系 | 目标节点必须拥有匹配该子规则的后代节点。 | `has: { pattern: await $EXPR, stopBy: end }` |
-| `precedes` | Object | 关系 | 目标节点必须出现在"匹配该子规则的节点"之前。 | `precedes: { pattern: return $VAL }` |
-| `follows` | Object | 关系 | 目标节点必须出现在"匹配该子规则的节点"之后。 | `follows: { pattern: import $M from '$P' }` |
-| `all` | Array<Rule> | 组合 | 所有子规则都命中才算命中。 | `all: [ { kind: call_expression }, { pattern: foo($A) } ]` |
-| `any` | Array<Rule> | 组合 | 任一子规则命中即命中。 | `any: [ { pattern: foo() }, { pattern: bar() } ]` |
-| `not` | Object | 组合 | 子规则不命中才算命中。 | `not: { pattern: console.log($ARG) }` |
-| `matches` | String | 组合 | 被引用的工具规则命中即命中。 | `matches: my-utility-rule-id` |
+| `pattern` | String or Object | Atomic | Matches AST node by code pattern. | `pattern: console.log($ARG)` |
+| `kind` | String | Atomic | Matches AST node by its kind name. | `kind: call_expression` |
+| `regex` | String | Atomic | Matches node's text by Rust regex. | `regex: ^[a-z]+$` |
+| `nthChild` | number, string, Object | Atomic | Matches nodes by their index within parent's children. | `nthChild: 1` |
+| `range` | RangeObject | Atomic | Matches node by character-based start/end positions. | `range: { start: { line: 0, column: 0 }, end: { line: 0, column: 10 } }` |
+| `inside` | Object | Relational | Target node must be inside node matching sub-rule. | `inside: { pattern: class $C { $$$ }, stopBy: end }` |
+| `has` | Object | Relational | Target node must have descendant matching sub-rule. | `has: { pattern: await $EXPR, stopBy: end }` |
+| `precedes` | Object | Relational | Target node must appear before node matching sub-rule. | `precedes: { pattern: return $VAL }` |
+| `follows` | Object | Relational | Target node must appear after node matching sub-rule. | `follows: { pattern: import $M from '$P' }` |
+| `all` | Array<Rule> | Composite | Matches if all sub-rules match. | `all: [ { kind: call_expression }, { pattern: foo($A) } ]` |
+| `any` | Array<Rule> | Composite | Matches if any sub-rules match. | `any: [ { pattern: foo() }, { pattern: bar() } ]` |
+| `not` | Object | Composite | Matches if sub-rule does not match. | `not: { pattern: console.log($ARG) }` |
+| `matches` | String | Composite | Matches if predefined utility rule matches. | `matches: my-utility-rule-id` |
 
-### 3. 原子规则：基本匹配构件
+### 3. Atomic Rules: Fundamental Matching Building Blocks
 
-原子规则按节点**自身的属性**匹配单个 AST 节点。
+Atomic rules match individual AST nodes based on their intrinsic properties.
 
-#### 3.1 `pattern`：字符串与对象两种写法
+#### 3.1 `pattern`: String and Object Forms
 
-`pattern` 按代码模式匹配单个 AST 节点。
-
-*   **字符串写法**：直接用 ast-grep 的模式语法（可含元变量）。
-    *   例：`pattern: console.log($ARG)`
-*   **对象写法**：模式有歧义或需要特定上下文时，用它做精细控制。
-    *   `selector`：指定"解析出的模式里"具体要匹配哪一部分。
+The `pattern` rule matches a single AST node based on a code pattern.
+*   **String Pattern**: Directly matches using ast-grep's pattern syntax with metavariables.
+    *   Example: `pattern: console.log($ARG)`
+*   **Object Pattern**: Offers granular control for ambiguous patterns or specific contexts.
+    *   `selector`: Pinpoints a specific part of the parsed pattern to match.
         ```yaml
         pattern:
           selector: field_definition
           context: class { $F }
         ```
-
-    *   `context`：给出周边代码上下文，帮助正确解析。
-    *   `strictness`：调整匹配算法（`cst` / `smart` / `ast` / `relaxed` / `signature`）。
+    *   `context`: Provides surrounding code context for correct parsing.
+    *   `strictness`: Modifies the pattern's matching algorithm (`cst`, `smart`, `ast`, `relaxed`, `signature`).
         ```yaml
         pattern:
           context: foo($BAR)
           strictness: relaxed
         ```
 
+#### 3.2 `kind`: Matching by Node Type
 
-#### 3.2 `kind`：按节点类型匹配
+The `kind` rule matches an AST node by its `tree_sitter_node_kind` name, derived from the language's Tree-sitter grammar. Useful for targeting constructs like `call_expression` or `function_declaration`.
+*   Example: `kind: call_expression`
 
-`kind` 按 `tree_sitter_node_kind` 名匹配节点类型（名字来自该语言的 Tree-sitter 语法）。适合直接锁定 `call_expression`、`function_declaration` 这类构造。
+#### 3.3 `regex`: Text-Based Node Matching
 
-*   例：`kind: call_expression`
+The `regex` rule matches the entire text content of an AST node using a Rust regular expression. It's not a "positive" rule, meaning it matches any node whose text satisfies the regex, regardless of its structural kind.
 
-#### 3.3 `regex`：按文本匹配节点
+#### 3.4 `nthChild`: Positional Node Matching
 
-`regex` 用 Rust 正则匹配 AST 节点的**整段文本**。它**不是**"正向"规则：只要文本满足正则就命中，不关心节点是什么结构类型。
+The `nthChild` rule finds nodes by their 1-based index within their parent's children list, counting only named nodes by default.
+*   `number`: Matches the exact nth child. Example: `nthChild: 1`
+*   `string`: Matches positions using An+B formula. Example: `2n+1`
+*   `Object`: Provides granular control:
+    *   `position`: `number` or An+B string.
+    *   `reverse`: `true` to count from the end.
+    *   `ofRule`: An ast-grep rule to filter the sibling list before counting.
 
-#### 3.4 `nthChild`：按位置匹配节点
+#### 3.5 `range`: Position-Based Node Matching
 
-`nthChild` 按节点在父节点子列表中的序号（**从 1 开始**）查找，默认只数具名节点。
+The `range` rule matches an AST node based on its character-based start and end positions. A `RangeObject` defines `start` and `end` fields, each with 0-based `line` and `column`. `start` is inclusive, `end` is exclusive.
 
-*   `number`：精确匹配第 n 个。例：`nthChild: 1`
-*   `string`：用 An+B 公式描述位置。例：`2n+1`
-*   `Object`：更精细的控制：
-    *   `position`：`number` 或 An+B 字符串。
-    *   `reverse`：`true` 表示从末尾开始数。
-    *   `ofRule`：先用一条 ast-grep 规则过滤同级列表，再计数。
+### 4. Relational Rules: Contextual and Hierarchical Matching
 
-#### 3.5 `range`：按字符位置匹配节点
+Relational rules filter targets based on their position relative to other AST nodes. They can include `stopBy` and `field` options.
 
-`range` 按节点的字符级起止位置匹配。`RangeObject` 有 `start` 与 `end`，各自带 **0 起算**的 `line`、`column`；`start` 包含、`end` 不包含。
+#### 4.1 `inside`: Matching Within a Parent Node
 
-### 4. 关系规则：上下文与层级匹配
-
-关系规则按"目标节点相对于其它 AST 节点的位置"来过滤，可以带 `stopBy` 与 `field` 选项。
-
-#### 4.1 `inside`：在某个父节点内部匹配
-
-要求目标节点位于"匹配 `inside` 子规则的节点"内部。
-
-*   例：
+Requires the target node to be inside another node matching the `inside` sub-rule.
+*   Example:
 
     ```yaml
         inside:
@@ -502,55 +481,51 @@ ast-grep 规则是对 **AST（抽象语法树）节点**做匹配与过滤的声
             stopBy: end
     ```
 
-#### 4.2 `has`：要求存在某个后代节点
+#### 4.2 `has`: Matching with a Descendant Node
 
-要求目标节点拥有"匹配 `has` 子规则的后代节点"。
-
-*   例：
+Requires the target node to have a descendant node matching the `has` sub-rule.
+*   Example:
     ```yaml
     has:
         pattern: await $EXPR
         stopBy: end
     ```
 
-#### 4.3 `precedes` 与 `follows`：按先后顺序匹配
+#### 4.3 `precedes` and `follows`: Sequential Node Matching
 
-*   `precedes`：目标节点必须出现在"匹配该子规则的节点"**之前**。
-*   `follows`：目标节点必须出现在"匹配该子规则的节点"**之后**。
+*   `precedes`: Target node must appear before a node matching the `precedes` sub-rule.
+*   `follows`: Target node must appear after a node matching the `follows` sub-rule.
 
-两者都支持 `stopBy`，但**不支持** `field`。
+Both include `stopBy` but not `field`.
 
-#### 4.4 `stopBy` 与 `field`：细化关系搜索
+#### 4.4 `stopBy` and `field`: Refining Relational Searches
 
-*   `stopBy`：控制关系规则的搜索何时停止。
-    *   `"neighbor"`（默认）：相邻节点不匹配就停。
-    *   `"end"`：一直搜到该方向的尽头（`inside` 是根，`has` 是叶）。
-    *   `Rule object`：遇到匹配给定规则的周边节点时停（含该节点本身）。
-*   `field`：指定目标节点内"应该满足关系规则的那个子字段"。只对 `inside` 与 `has` 有效。
+*   `stopBy`: Controls search termination for relational rules.
+    *   `"neighbor"` (default): Stops when immediate surrounding node doesn't match.
+    *   `"end"`: Searches to the end of the direction (root for `inside`, leaf for `has`).
+    *   `Rule object`: Stops when a surrounding node matches the provided rule (inclusive).
+*   `field`: Specifies a sub-node within the target node that should match the relational rule. Only for `inside` and `has`.
 
-拿不准时**一律用 `stopBy: end`**。
+When you are not sure, always use `stopBy: end` to ensure the search goes to the end of the direction.
 
-### 5. 组合规则：条件的逻辑组合
+### 5. Composite Rules: Logical Combination of Conditions
 
-组合规则用逻辑运算把原子规则与关系规则拼起来。
+Composite rules combine atomic and relational rules using logical operations.
 
-#### 5.1 `all`：合取（AND）
+#### 5.1 `all`: Conjunction (AND) of Rules
 
-列表里**所有**子规则都命中才命中。它保证子规则的匹配顺序 —— 对元变量很重要。
-
-*   例：
+Matches a node only if all sub-rules in the list match. Guarantees order of rule matching, important for metavariables.
+*   Example:
     ```yaml
     all:
      - kind: call_expression
      - pattern: console.log($ARG)
     ```
 
+#### 5.2 `any`: Disjunction (OR) of Rules
 
-#### 5.2 `any`：析取（OR）
-
-列表里**任一**子规则命中即命中。
-
-*   例：
+Matches a node if any sub-rules in the list match.
+*   Example:
     ```yaml
     any:
      - pattern: console.log($ARG)
@@ -558,40 +533,35 @@ ast-grep 规则是对 **AST（抽象语法树）节点**做匹配与过滤的声
      - pattern: console.error($ARG)
     ```
 
+#### 5.3 `not`: Negation (NOT) of a Rule
 
-#### 5.3 `not`：取反（NOT）
-
-唯一的子规则**不**命中时才算命中。
-
-*   例：
+Matches a node if the single sub-rule does not match.
+*   Example:
     ```yaml
     not:
      pattern: console.log($ARG)
     ```
 
+#### 5.4 `matches`: Rule Reuse and Utility Rules
 
-#### 5.4 `matches`：复用工具规则
+Takes a rule-id string, matching if the referenced utility rule matches. Enables rule reuse and recursive rules.
 
-给一个规则 id 字符串，被引用的"工具规则"命中即命中。它让规则可以复用，也支持递归。
+### 6. Metavariables: Dynamic Content Matching
 
-### 6. 元变量：动态内容匹配
+Metavariables are placeholders in patterns to match dynamic content in the AST.
 
-元变量是模式里的占位符，用来匹配 AST 里**动态变化**的内容。
+#### 6.1 `$VAR`: Single Named Node Capture
 
-#### 6.1 `$VAR`：捕获单个具名节点
+Captures a single named node in the AST.
+*   **Valid**: `$META`, `$META_VAR`, `$_`
+*   **Invalid**: `$invalid`, `$123`, `$KEBAB-CASE`
+*   **Example**: `console.log($GREETING)` matches `console.log('Hello World')`.
+*   **Reuse**: `$A == $A` matches `a == a` but not `a == b`.
 
-捕获一个具名节点。
+#### 6.2 `$$VAR`: Single Unnamed Node Capture
 
-*   **合法**：`$META`、`$META_VAR`、`$_`
-*   **非法**：`$invalid`、`$123`、`$KEBAB-CASE`
-*   **例**：`console.log($GREETING)` 能命中 `console.log('Hello World')`。
-*   **复用**：`$A == $A` 能命中 `a == a`，但**不**命中 `a == b`。
-
-#### 6.2 `$$VAR`：捕获单个匿名节点
-
-捕获单个匿名节点（例如运算符、标点）。
-
-*   **例**：要匹配 `a + b` 里的运算符，用 `$$OP`：
+Captures a single unnamed node (e.g., operators, punctuation).
+*   **Example**: To match the operator in `a + b`, use `$$OP`.
     ```yaml
     rule:
       kind: binary_expression
@@ -600,24 +570,21 @@ ast-grep 规则是对 **AST（抽象语法树）节点**做匹配与过滤的声
         pattern: $$OP
     ```
 
+#### 6.3 `$$$MULTI_META_VARIABLE`: Multi-Node Capture
 
-#### 6.3 `$$$MULTI_META_VARIABLE`：捕获多个节点
+Matches zero or more AST nodes (non-greedy). Useful for variable numbers of arguments or statements.
+*   **Example**: `console.log($$$)` matches `console.log()`, `console.log('hello')`, and `console.log('debug:', key, value)`.
+*   **Example**: `function $FUNC($$$ARGS) { $$$ }` matches functions with varying parameters/statements.
 
-匹配**零个或多个** AST 节点（非贪婪）。适合参数/语句数量不定的场合。
+#### 6.4 Non-Capturing Metavariables (`_VAR`)
 
-*   **例**：`console.log($$$)` 能命中 `console.log()`、`console.log('hello')`、`console.log('debug:', key, value)`。
-*   **例**：`function $FUNC($$$ARGS) { $$$ }` 能命中形参/语句数量各异的函数。
+Metavariables starting with an underscore (`_`) are not captured. They can match different content even if named identically, optimizing performance.
+*   **Example**: `$_FUNC($_FUNC)` matches `test(a)` and `testFunc(1 + 1)`.
 
-#### 6.4 非捕获元变量（`_VAR`）
+#### 6.5 Important Considerations for Metavariable Detection
 
-以下划线开头的元变量（`_`）**不做捕获**：即使名字相同，也可以匹配不同内容，从而提升性能。
+*   **Syntax Matching**: Only exact metavariable syntax (e.g., `$A`, `$$B`, `$$$C`) is recognized.
+*   **Exclusive Content**: Metavariable text must be the only text within an AST node.
+*   **Non-working**: `obj.on$EVENT`, `"Hello $WORLD"`, `a $OP b`, `$jq`.
 
-*   **例**：`$_FUNC($_FUNC)` 能命中 `test(a)` 与 `testFunc(1 + 1)`。
-
-#### 6.5 元变量识别的注意事项
-
-*   **语法要精确**：只认标准的元变量写法（`$A`、`$$B`、`$$$C`）。
-*   **必须独占节点**：元变量文本必须是所在 AST 节点里的**唯一**内容。
-*   **以下写法无效**：`obj.on$EVENT`、`"Hello $WORLD"`、`a $OP b`、`$jq`。
-
-调试模式、可视化元变量匹配情况，用 [ast-grep playground](https://ast-grep.github.io/playground.html) 最方便。
+The [ast-grep playground](https://ast-grep.github.io/playground.html) is useful for debugging patterns and visualizing metavariables.

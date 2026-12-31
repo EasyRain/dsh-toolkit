@@ -31,10 +31,10 @@ try {
     ok('内容落盘', readFileSync(a, 'utf8') === 'hello\nworld\n')
 
     const again = writeFileOp({ path: a, content: 'x', expectedRevision: 'absent' })
-    ok('已存在时 absent 被拒（CAS）', again.ok === false && /已存在/.test(again.message), String(again.message))
+    ok('已存在时 absent 被拒（CAS）', again.ok === false && /already exists/.test(again.message), String(again.message))
 
     const wrong = writeFileOp({ path: a, content: 'x', expectedRevision: 'deadbeef'.padEnd(64, '0') })
-    ok('错误 revision 被拒', wrong.ok === false && /CAS 失败/.test(wrong.message), String(wrong.message))
+    ok('错误 revision 被拒', wrong.ok === false && /CAS failed/.test(wrong.message), String(wrong.message))
 
     const good = writeFileOp({ path: a, content: 'second\n', expectedRevision: first.revision })
     ok('按 revision 覆盖成功', good.ok === true && readFileSync(a, 'utf8') === 'second\n', JSON.stringify(good))
@@ -52,14 +52,14 @@ try {
     ok('edit 回执带 revision', /^[0-9a-f]{64}$/.test(edited.revision))
 
     const dup = editFileOp({ path: b, edits: [{ oldText: 'a', newText: 'A' }] })
-    ok('命中多处被拒（要求唯一）', dup.ok === false && /命中多处/.test(dup.message), String(dup.message))
+    ok('命中多处被拒（要求唯一）', dup.ok === false && /multiple places/.test(dup.message), String(dup.message))
     const missing = editFileOp({ path: b, edits: [{ oldText: 'zzz', newText: 'Z' }] })
-    ok('找不到 oldText 被拒', missing.ok === false && /找不到/.test(missing.message), String(missing.message))
+    ok('找不到 oldText 被拒', missing.ok === false && /not found/.test(missing.message), String(missing.message))
 
     const c = join(dir, 'c.txt')
     writeFileSync(c, 'abc', 'utf8')
     const overlap = editFileOp({ path: c, edits: [{ oldText: 'ab', newText: 'X' }, { oldText: 'bc', newText: 'Y' }] })
-    ok('区间重叠被拒', overlap.ok === false && /重叠/.test(overlap.message), String(overlap.message))
+    ok('区间重叠被拒', overlap.ok === false && /overlap/i.test(overlap.message), String(overlap.message))
 
     const bomCrlf = join(dir, 'bom-crlf.txt')
     writeFileSync(bomCrlf, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('one\r\ntwo\r\n', 'utf8')]))
@@ -130,13 +130,13 @@ try {
 
         const tool = tools((def) => def, { resolveWorkspaceCwd: () => dir })[0]
         const text = await tool.execute({ action: 'replace', paths: [repl], pattern: 'FOO', replacement: 'X' })
-        ok('工具级 replace 默认预览并列出命中文件', /dryRun=true/.test(text) && /a\.txt: 3 处/.test(text), text)
+        ok('工具级 replace 默认预览并列出命中文件', /dryRun=true/.test(text) && /a\.txt: 3 matches/.test(text), text)
         const written = await tool.execute({ action: 'replace', paths: [repl], pattern: 'FOO', replacement: 'X', dryRun: false })
-        ok('工具级 dryRun:false 写盘', /已写入/.test(written) && readFileSync(a, 'utf8') === 'X bar X\nbaz X\n', written)
+        ok('工具级 dryRun:false 写盘', /written/.test(written) && readFileSync(a, 'utf8') === 'X bar X\nbaz X\n', written)
         let dryGuard = ''
         try { await tool.execute({ action: 'edit', path: a, edits: [{ oldText: 'X', newText: 'Y' }], dryRun: true }) }
         catch (error) { dryGuard = error instanceof Error ? error.message : String(error) }
-        ok('edit + dryRun 被拒（不再静默写盘）', /dryRun 只适用于/.test(dryGuard) && readFileSync(a, 'utf8').includes('X bar X'), dryGuard)
+        ok('edit + dryRun 被拒（不再静默写盘）', /dryRun only applies to/.test(dryGuard) && readFileSync(a, 'utf8').includes('X bar X'), dryGuard)
     }
 
     console.log('== 换行无关匹配（read 展示 \n，文件可能是 CRLF/CR）==')
@@ -163,7 +163,7 @@ try {
         const crlf = join(dir, 'replace-crlf.txt')
         writeFileSync(crlf, 'a\r\nb\r\n')
         const miss = replaceInFileOp({ path: crlf, pattern: 'a\nb' })
-        ok('多行 pattern 在 CRLF 文件未命中时指向 edit', miss.matches === 0 && /请用 edit/.test(miss.message ?? ''), JSON.stringify(miss))
+        ok('多行 pattern 在 CRLF 文件未命中时指向 edit', miss.matches === 0 && /use edit/.test(miss.message ?? ''), JSON.stringify(miss))
 
         const u16 = join(dir, 'replace-u16.txt')
         writeFileSync(u16, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('hello', 'utf16le')]))
@@ -179,8 +179,8 @@ try {
         writeFileSync(join(d, 'x.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]))
         const tool = tools((def) => def, { resolveWorkspaceCwd: () => dir })[0]
         const text = await tool.execute({ action: 'replace', paths: [d], pattern: 'a' + String.fromCharCode(10) + 'b', replacement: 'ab' })
-        ok('0 命中时说清「请用 edit」而不是只报 0 处', /请用 edit/.test(text), text)
-        ok('0 命中时说明二进制被跳过（不能静默）', /二进制文件，跳过/.test(text), text)
+        ok('0 命中时说清「请用 edit」而不是只报 0 处', /use edit/.test(text), text)
+        ok('0 命中时说明二进制被跳过（不能静默）', /binary files skipped/.test(text), text)
     }
 
     console.log('== 4b. replace 单次能覆盖 60 个文件（旧上限 50 已放宽到 1000）==')
@@ -190,8 +190,8 @@ try {
         for (let i = 0; i < 60; i += 1) writeFileSync(join(many, `f${i}.txt`), `OLD-${i}\n`)
         const tool = tools((def) => def, { resolveWorkspaceCwd: () => dir })[0]
         const text = await tool.execute({ action: 'replace', paths: [many], pattern: 'OLD-', replacement: 'NEW-' })
-        ok('一次调用改完 60 个文件（不再分批）', /60 个文件/.test(String(text.message ?? text)), String(text.message ?? text).split('\n')[0]?.slice(0, 90))
-        ok('没有「达到上限 50」的截断提示', !/上限 50/.test(String(text.message ?? text)))
+        ok('一次调用改完 60 个文件（不再分批）', /60 files/.test(String(text.message ?? text)), String(text.message ?? text).split('\n')[0]?.slice(0, 90))
+        ok('没有「达到上限 50」的截断提示', !/limit of 50/.test(String(text.message ?? text)))
     }
 
     console.log('== 5. effectState（失败时区分"没生效 / 已生效 / 不确定"）==')

@@ -1,6 +1,6 @@
 # dsh-toolkit
 
-> 给 [DeepSeek Harness](https://github.com/deepseek-ai)（DSH）桌面端用的**自有宿主插件**：一个插件，六族 14 个工具 —— 表 diff、AST 结构检索/改写、会话日志、快照与回滚、下载（这三者由 `action` 驱动）、文件读写（`file`，10 个动作，含 `diff` 改前预览），外加一个按需帮助。
+> 给 [DeepSeek Harness](https://github.com/deepseek-ai)（DSH）桌面端用的**自有宿主插件**：一个插件，六族 14 个工具 —— 表 diff、AST 结构检索/改写、会话日志、快照与回滚、下载（这三者由 `action` 驱动）、文件读写（`file`，10 个动作，含 `diff` 改前预览），外加常开的状态检查 `toolkit_check`，以及两个按需加载的 host skill（`dsh-toolkit`、`dsh-toolkit-ast-rules`）。
 >
 > A host-side plugin for the DSH desktop app. [English →](README.md)
 
@@ -15,7 +15,8 @@
 | 这种**语法结构**在哪、想按结构改写 | `ast_search`（只读）/ `ast_edit`（改写：preview → apply） |
 | 以前那次会话里怎么定的 / 两个会话差在哪 | `session_list` / `session_read` / `session_diff` / `session_export` |
 | 改动前先存一份、改坏了要回滚 | `checkpoint`（`create` → `diff` → `restore`，默认只预览） |
-| 这插件怎么用 / 有什么坑 | `toolkit_help`（按需取，不占常驻上下文） |
+| 现在开了哪些族 / 插件是否健康 | `toolkit_check`（常开） |
+| 这插件怎么用 / 有什么坑 | 按需加载 `dsh-toolkit` skill；ast-grep 规则指南是 `dsh-toolkit-ast-rules` |
 
 **设计上最在意的两件事**：
 
@@ -25,12 +26,12 @@
 ## 工具一览（14）
 
 - **表 diff（2）** `table_diff` / `table_peek` —— 自动识别 Lua / JSON / JSONL / CSV / TSV / PO / properties / YAML / TOML / zip-jar / mappings / SQLite（`node:sqlite`，支持 `path#table` 与自定义 SQL）；`a`/`b`/`mapA`/`mapB` 支持 glob 合并；键值投影支持点路径与 `+` 组合；记录模式下按字段结构化比较。
-- **AST（4）** `ast_search` / `ast_dump_tree` / `ast_test_rule` / `ast_edit` —— 改写走**进程内** `@ast-grep/napi`（不需要外部二进制），preview → apply、过期校验、原子写。规则写作指南（原 `ast_grep_help`）已并入下面的 `toolkit_help`（主题 `workflow` / `rule-object` / `atomic` / `relational` / `composite` / `metavariables` / `ast-rules`）。
+- **AST（4）** `ast_search` / `ast_dump_tree` / `ast_test_rule` / `ast_edit` —— 改写走**进程内** `@ast-grep/napi`（不需要外部二进制），preview → apply、过期校验、原子写。ast-grep 规则写作指南是 `dsh-toolkit-ast-rules` skill（主题 `workflow` / `rule-object` / `atomic` / `relational` / `composite` / `metavariables` / `ast-rules`）。
 - **会话日志（4）** `session_list`（`kind:"sessions"` 列日志 / `"subagents"` 列子代理登记）/ `session_read`（给 `pattern` = 正则过滤，不给 = 看最后 N 条）/ `session_diff` / `session_export` —— 多帧 zstd 逐帧解码；`session_diff` 哈希对齐（不是 LCS）。
 - **下载（1）** `download` —— **零依赖多线程下载器**，一个工具用 `action` 选动作：`start`（默认；先 `probe:true` 探 Range 与每连接吞吐）、`probe`（只探测不落盘）、`status`（进度/速度/分片，含"worker 已死但 `.part` 还在"⇒ 可续）、`cancel`（默认保留 `.part`）。`.part`+manifest 断点续传、sha256 校验、**系统代理自动探测**（注册表 → PAC → 环境变量 → 常见本地代理端口；**不需要装代理软件**，也可以 `proxy:"direct"` 强制直连）、自定义 headers/Cookie/Referer；默认落盘 `<工作区>/downloads/`，>32 MB 自动转后台
 - **File（1）** `file` —— 一个工具十个动作：`read`（多文件 + 多区间；**编码探测** BOM → 严格 UTF-8 → 严格 GB18030；二进制给 hex 预览）、`stat`、**`diff`**（文件 vs 拟写入内容：单 hunk、分页、双哈希，只读）、`write`（**原子写**，可带 UTF-8 BOM）、`edit`（`oldText→newText` 必须**唯一命中且不重叠**，按原编码写回、保留 BOM/CRLF）、`copy` / `move`（默认不覆盖，跨卷退化为复制+删源）、`remove`（默认只预览，`confirm:true` 才删）、`mkdir`。`write`/`edit` 支持 **`expectedRevision` CAS**（sha256 或 `"absent"`），回执带新 revision。
 - **checkpoint（1）** `checkpoint` —— 一个工具七个动作：`create`（快照，`estimate:true` 只估算）、`list`、`diff`、`restore`（**默认只预览**，要 `confirm:true` 才写盘）、`prune`、`journal`（写文件前的自动留底）、`journal_restore`（按留底回滚单个文件）；附 `/checkpoint`、`/rewind` 命令，以及 `fs/write-intent`、`fs/edit-intent`、`tools/pre-execute` 三个钩子。
-- **帮助（1）** `toolkit_help` —— 主题：`overview` / `table-diff` / `file` / `checkpoint` / `session` / `ast` / `ast-rules` / `gotchas` / `full`，**外加并入的 ast-grep 规则主题** `workflow` / `rule-object` / `atomic` / `relational` / `composite` / `metavariables`（取回时附上游 MIT 出处）。
+- **状态检查（1）** `toolkit_check`（常开）—— 报告各族开关与工具注册状态、缺失工具与加载错误、斜杠命令、skill 注册情况、可选依赖探测。用法说明改为两个 host skill：`dsh-toolkit`（怎么选、各族用法与坑）和 `dsh-toolkit-ast-rules`（上游 MIT 规则指南的英文改写），不用时不占上下文。
 
 ## 安装
 
@@ -48,7 +49,7 @@ pnpm add file:<path>/to/dsh-toolkit               # 从本地检出装（Windows
 #    （写回时注意：JSON 必须无 BOM —— DSH 严格解析）
 
 # 3) 重启 DSH，然后到「设置 → 工具集」按需开启各工具族
-#    六族**默认全部关闭**；`toolkit_help` 常开且不可关闭。
+#    六族**默认全部关闭**；`toolkit_check` 常开且不可关闭。
 ```
 
 > ⚠️ **改完源码必须手动同步进安装副本再重启**：`pnpm add/install file:...` **不会**刷新
@@ -63,7 +64,7 @@ node scripts/test-changed.mjs --list     # 只列计划，不跑
 node scripts/test-changed.mjs --all      # 强制全量（37 份）
 node scripts/test-changed.mjs --rebaseline   # 全量绿了之后记录基线（不跑）
 # 它做三件事：① 按**改动的文件**映射到受影响的套件；② 每次都跑一组**秒级全局门**
-#   （docs-claims 发布面声明 / toolkit-help 的 schema 预算闸门 / output-contract 参数面钉子 / bin/check-package）
+#   （docs-claims 发布面声明 / toolkit-check 的 schema 预算闸门 / output-contract 参数面钉子 / bin/check-package）
 # ③ 先把源码同步进安装副本（自测导入的是副本）。**只有全绿才更新状态**，红过的那批下次还会跑。
 
 node test/ast-edit-selftest.mjs         # 需要 @ast-grep/napi（源树或 profile 副本里都能找到）
@@ -104,23 +105,25 @@ lib/
   checkpoint/         checkpoint/rewind 核心 + 自研 unified diff
   session/            会话日志（多帧 zstd 逐帧解码）
   tablediff/          表 diff（适配器 → 投影 → 哈希连接）
-  help/               toolkit_help（懒加载 docs/TOOLKIT.md）
+  check/              toolkit_check（状态报告；读注册台账）
+  status.js           进程内注册/状态台账
+  skills.js           把说明文档注册为 host skill（dsh-toolkit、dsh-toolkit-ast-rules）
   deps.js / errors.js
-docs/TOOLKIT.md       按需帮助的正文（不进常驻上下文）
+docs/TOOLKIT.md       英文使用说明，两个 host skill 的正文（不进常驻上下文）
 test/                 37 份自测
 ```
 
 ## 许可与署名
 
 - 本仓库以 **MIT** 发布（[`LICENSE`](LICENSE)）。
-- 仓库内**包含一处上游代码**：`lib/search.js`（取自 `dsh-ast-grep@0.1.0`，MIT，我们做过 3 处修改：帮助文档懒加载、小节缺失时降级、其余与上游一致）。
-- `docs/TOOLKIT.md` 的 **`## ast-rules` 一节是上游 [`ast-grep-mcp`](https://github.com/ast-grep/ast-grep-mcp) 规则指南（MIT）的中文译本**：代码块、属性名与 YAML 示例保持英文原样，语义以上游原文为准。
+- 仓库内**包含一处上游代码**：`lib/search.js`（取自 `dsh-ast-grep@0.1.0`，MIT，我们移除了帮助文档加载，并为宿主规范化参数 schema；搜索/dump/test 逻辑与上游一致）。
+- `docs/TOOLKIT.md` 的 **`## ast-rules` 一节是上游 [`ast-grep-mcp`](https://github.com/ast-grep/ast-grep-mcp) 规则指南（MIT）的英文改写**：代码块、属性名与 YAML 示例保持原样，语义以上游原文为准。
 - 来源、改动说明、**许可全文**与依赖许可清单，**统一汇总在 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)**。
 
 ## 说明
 
 - 这是**个人自用为主**的插件：为日常的本地化/词表对比、会话考古、以及"改坏了要能回滚"而写；接口会随需要调整。
 - 只在 DSH **宿主侧**运行，不改前端注入；存储位置 `~/.dsh/checkpoints/dsh-toolkit/`（**全局**，跨工作区共用索引）。
-- **六族默认全部关闭**：装完到「设置 → 工具集」按需打开，开关**即时生效**（不用重启）；`toolkit_help` 始终可用，模型可以先问"哪些族启用了"再去用工具。
+- **六族默认全部关闭**：装完到「设置 → 工具集」按需打开，开关**即时生效**（不用重启）；`toolkit_check` 始终可用，模型可以先问"哪些族启用了"再去用工具；用法说明通过 `dsh-toolkit` skill 按需加载。
 - 可选环境变量：`DSH_TOOLKIT_BEACON_DIR`（加载信标 `_toolkit-load.log` 的写入目录；缺省写 `$DSH_HOME/dsh-toolkit` 与系统临时目录）、`DSH_TOOLKIT_CHECKPOINTS`（快照存储位置）、`DSH_TOOLKIT_CONFIG_FILES`（额外纳入快照的配置文件，`;` 分隔）、`DSH_TOOLKIT_ALLOW_OUTSIDE_WRITES=1`（运维方开关：允许 `checkpoint` 写工作区之外）。
 - 声明了 DSH 兼容范围 **`engines.dsh = ">=0.2.0-rc.2 <0.5.0-0"`**：DSH 0.2.1 起，插件**激活**前会先看 `engines.dsh`（有它就**只看它**）；没有这个声明时，才看 `@deepseek-ai/dsh` / `@deepseek-ai/dsh-*` 的 peer。要求不满足会被拦下并提示装兼容版本（可用"版本豁免"临时放行，需显式接受风险）。

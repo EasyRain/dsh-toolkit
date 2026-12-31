@@ -15,7 +15,7 @@
     "session_read": 9,
     "table_diff": 28,
     "table_peek": 10,
-    "toolkit_help": 6
+    "toolkit_check": 6
   },
   "note": "tool-usage.mjs --write 生成；改完 schema 后回看用（归零/腰斩即报警）"
 }

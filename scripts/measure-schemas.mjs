@@ -40,7 +40,7 @@ export const FAMILIES = Object.freeze({
     table_peek: 'table',
     download: 'download',
     file: 'file',
-    toolkit_help: 'help',
+    toolkit_check: 'status',
 })
 
 export const familyOf = (name) => FAMILIES[name] ?? 'other'

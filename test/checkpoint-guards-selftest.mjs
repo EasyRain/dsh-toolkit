@@ -45,7 +45,7 @@ console.log('== 1. 不存在的 cwd 必须报错（以前静默建空快照）==
 let badCwd = null
 try { await create.execute({ cwd: 'D:/definitely/not/here', note: 'x' }, exec) }
 catch (e) { badCwd = e.message }
-ok('cwd 不存在时抛错', badCwd !== null && /不存在/.test(badCwd), (badCwd ?? '').slice(0, 60))
+ok('cwd 不存在时抛错', badCwd !== null && /does not exist/.test(badCwd), (badCwd ?? '').slice(0, 60))
 ok('库层同样拒绝（直接调用）', (() => { try { createCheckpoint({ cwd: 'D:/definitely/not/here' }); return false } catch { return true } })())
 
 console.log('== 2. 歧义 id 前缀必须报错（破坏性操作不能猜）==')
@@ -56,12 +56,12 @@ const c2 = (await create.execute({ note: 'second' }, exec)).split(/\s+/)[1]
 let ambiguous = null
 try { loadCheckpoint('ck-') }
 catch (e) { ambiguous = e.message }
-ok('歧义前缀抛错并列候选', ambiguous !== null && /匹配到 \d+ 个快照/.test(ambiguous) && ambiguous.includes(c1.slice(0, 8)), (ambiguous ?? '').slice(0, 80))
+ok('歧义前缀抛错并列候选', ambiguous !== null && /matches \d+ checkpoints/.test(ambiguous) && ambiguous.includes(c1.slice(0, 8)), (ambiguous ?? '').slice(0, 80))
 ok('精确 id 仍可用', loadCheckpoint(c1).rec.id === c1)
 let ambRestore = null
 try { await restore.execute({ id: 'ck-' }, exec) }
 catch (e) { ambRestore = e.message }
-ok('restore 也拒绝歧义前缀', ambRestore !== null && /匹配到/.test(ambRestore))
+ok('restore 也拒绝歧义前缀', ambRestore !== null && /matches/.test(ambRestore))
 
 console.log('== 3. 相对 cwd 以调用方会话工作区为基准 ==')
 const rel = await create.execute({ cwd: 'inner', note: 'relative' }, exec)
@@ -70,8 +70,8 @@ ok('相对 cwd 被解析成会话工作区下的目录', rel.includes('checkpoin
 console.log('== 4. list 显示体积（200 MB 那种一眼看得出）==')
 const shown = await show.execute({ limit: 5 })
 // 格式随 E-M6 改动：现在同时给"占盘实际大小"与"复制内容大小"（以前只加 copiedBytes，与 store 实测差几个数量级）
-ok('list 带 ws / 占盘 / copied 体积', /ws [\d.]+ MB \/ 占盘 [\d.]+ (KB|MB) \(copied [\d.]+ (KB|MB)\)/.test(shown), shown.split('\n')[2] ?? '')
-ok('list 头部给出占用合计（含 store 实际占用）', /store 实际占用 [\d.]+ (KB|MB)；其中快照复制内容 [\d.]+ (KB|MB)/.test(shown), shown.split('\n')[0])
+ok('list 带 ws / 占盘 / copied 体积', /ws [\d.]+ MB \/ on disk [\d.]+ (KB|MB) \(copied [\d.]+ (KB|MB)\)/.test(shown), shown.split('\n')[2] ?? '')
+ok('list 头部给出占用合计（含 store 实际占用）', /store actually occupies [\d.]+ (KB|MB); snapshot copies [\d.]+ (KB|MB)/.test(shown), shown.split('\n')[0])
 
 console.log('== 5. walkWorkspace 上限计数（不再静默丢弃）==')
 const big = join(WS, 'big.bin')
@@ -160,7 +160,7 @@ console.log('== 9b. estimate 只估算不落盘 / presetExclude 生效（评审�
     ok('estimate 返回文件数/字节数', plain.files >= 2 && plain.bytes > 0, `files=${plain.files} bytes=${plain.bytes}（内置已排除 build/）`)
     ok('presetExclude 把 build/*.log 排掉（文件数变少）', preset.files < plain.files, `${preset.files} < ${plain.files}`)
     ok('estimate 不写任何快照', (existsSync(store) ? readdirSync(store).length : 0) === before, `store 条目 ${before}`)
-    ok('estimate 的 note 说明用了哪些排除', /预设排除|排除模式/.test(preset.note), preset.note.slice(0, 50))
+    ok('estimate 的 note 说明用了哪些排除', /preset excludes?|exclude pattern/.test(preset.note), preset.note.slice(0, 50))
     rmSync(D, { recursive: true, force: true })
 }
 
@@ -170,7 +170,7 @@ console.log('== 10. 空清单要告警（全被排除时快照没有意义）=='
     mkdirSync(E, { recursive: true })
     writeFileSync(join(E, 'only.txt'), 'x\n')
     const e = await create.execute({ cwd: E, note: 'all excluded', exclude: ['*'] }, exec)
-    ok('全部被排除时输出告警', /清单是空的/.test(e), e.split('\n').find((l) => l.includes('⚠')) ?? '(no warning)')
+    ok('全部被排除时输出告警', /manifest is empty/.test(e), e.split('\n').find((l) => l.includes('⚠')) ?? '(no warning)')
     pruneCheckpoints(50, [e.split(/\s+/)[1]])
     rmSync(E, { recursive: true, force: true })
 }
@@ -212,19 +212,19 @@ console.log('== 11. 复制预算 maxCopyBytes / maxCopyTotal / maxFiles（Darkti
     // 预算不足必须告警：旧条件是 copiedBytes >= maxCopyTotal，遇到"一个大文件超过剩余预算"时永不触发 ⇒ 静默降级
     const recBudget = createCheckpoint({ cwd: B, note: 'budget hit', maxCopyBytes: 1024 * 1024, maxCopyTotal: 4096 })
     ok('预算降级被计数', recBudget.hashOnlyDetail?.overBudget >= 1, JSON.stringify(recBudget.hashOnlyDetail))
-    ok('预算用尽给出告警', typeof recBudget.copyBudgetHit === 'string' && /复制预算用尽/.test(recBudget.copyBudgetHit), recBudget.copyBudgetHit ?? '(none)')
-    ok('告警里带被降级的文件数', /已降级/.test(recBudget.copyBudgetHit ?? ''))
+    ok('预算用尽给出告警', typeof recBudget.copyBudgetHit === 'string' && /copy budget exhausted/.test(recBudget.copyBudgetHit), recBudget.copyBudgetHit ?? '(none)')
+    ok('告警里带被降级的文件数', /downgraded/.test(recBudget.copyBudgetHit ?? ''))
 
     const recCap = createCheckpoint({ cwd: B, note: 'file cap', maxFiles: 2 })
-    ok('文件数上限给出告警', typeof recCap.skipped === 'string' && /文件数上限/.test(recCap.skipped), recCap.skipped ?? '(none)')
+    ok('文件数上限给出告警', typeof recCap.skipped === 'string' && /file-count limit/.test(recCap.skipped), recCap.skipped ?? '(none)')
 
     const t = bindAction('checkpoint_create', 'create')   // 见文件顶部：合并后按 action 分派的原工具薄壳
     const outCap = await t.execute({ cwd: B, note: 'tool cap', maxCopyBytes: CAP, maxFiles: 4 }, exec)
-    ok('输出按实际上限措辞（50 KB，不是写死 >1 MB）', /hash-only：1 超过单文件上限 50 KB/.test(outCap), outCap.split('\n').find((l) => l.includes('workspace:')) ?? '')
+    ok('输出按实际上限措辞（50 KB，不是写死 >1 MB）', /hash-only: 1 over the per-file limit 50 KB/.test(outCap), outCap.split('\n').find((l) => l.includes('workspace:')) ?? '')
     const outBudget = await t.execute({ cwd: B, note: 'tool budget', maxCopyBytes: 1024 * 1024, maxCopyTotal: 4096 }, exec)
-    ok('输出含复制预算告警与降级数', /复制预算用尽/.test(outBudget) && /已降级/.test(outBudget), outBudget.split('\n').find((l) => l.includes('复制预算')) ?? '(missing)')
+    ok('输出含复制预算告警与降级数', /copy budget exhausted/.test(outBudget) && /downgraded/.test(outBudget), outBudget.split('\n').find((l) => l.includes('copy budget')) ?? '(missing)')
     const outMax = await t.execute({ cwd: B, note: 'tool maxfiles', maxFiles: 2 }, exec)
-    ok('输出含文件数上限告警', /文件数上限/.test(outMax), outMax.split('\n').find((l) => l.includes('文件数上限')) ?? '(missing)')
+    ok('输出含文件数上限告警', /file-count limit/.test(outMax), outMax.split('\n').find((l) => l.includes('file-count limit')) ?? '(missing)')
 
     pruneCheckpoints(0, listCheckpoints(200).filter((r) => r.cwd === B || r.cwd?.startsWith(B)).map((r) => r.id))
     rmSync(B, { recursive: true, force: true })
@@ -312,7 +312,7 @@ console.log('== 审计E：索引去重 / pruneExtra 排除 / 预检 / 外部改�
     mkdirSync(join(EW, 'b.txt'), { recursive: true }) // 目录占位 ⇒ 回滚 b.txt 必失败
     let preErr = null
     try { restoreCheckpoint({ id: snapP.id, dryRun: false, confirm: true }) } catch (e) { preErr = e.message }
-    ok('H3 预检失败时抛错并声明"未写入任何文件"', preErr !== null && /未写入任何文件/.test(preErr), (preErr ?? '').slice(0, 40))
+    ok('H3 预检失败时抛错并声明"未写入任何文件"', preErr !== null && /no files were written/.test(preErr), (preErr ?? '').slice(0, 40))
     ok('H3 没有部分落盘（a.txt 保持用户改动）', readFileSync(join(EW, 'a.txt'), 'utf8') === 'modified A\n')
     rmSync(join(EW, 'b.txt'), { recursive: true, force: true })
     writeFileSync(join(EW, 'b.txt'), 'pre B\n')
@@ -331,7 +331,7 @@ console.log('== 审计E：索引去重 / pruneExtra 排除 / 预检 / 外部改�
     writeFileSync(join(EW, 'big.txt'), `changed\n${'y'.repeat(200 * 1024)}\n`)
     const dH = diffCheckpoint({ id: snapH.id, maxDiffs: 5 })
     const tH = (dH.diffs.find((x) => x.rel === 'big.txt') ?? {}).text ?? ''
-    ok('H5 diff 说"快照未存原文"而不是 binary', /快照未存原文/.test(tH) && !/binary/.test(tH), tH.slice(0, 36))
+    ok('H5 diff 说"快照未存原文"而不是 binary', /pre-image text is not stored/.test(tH) && !/binary/.test(tH), tH.slice(0, 36))
 
     pruneCheckpoints(0, listCheckpoints(200).map((r) => r.id))
     rmSync(EW, { recursive: true, force: true })

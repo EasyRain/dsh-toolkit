@@ -81,10 +81,10 @@ console.log('== 1b. 预览渲染：大改动折叠成"按文件汇总"（token �
     const summaryText = render(await call(base), base)
     const summaryLines = summaryText.split('\n')
     ok('大改动缺省走汇总（不再逐处 -/+ 两行）', summaryLines.filter((l) => /^[-+]\d+:/.test(l)).length === 0, `行数=${summaryLines.length}`)
-    ok('汇总里路径只出现一次/文件（3 个文件 ⇒ 3 行文件头）', summaryLines.filter((l) => /^\[.*\]  \d+ 处$/.test(l)).length === 3)
-    ok('每文件照实报处数 + 折叠数（16 处 ⇒ 列 3 列 13）', /\]  16 处$/.test(summaryLines[3]) && summaryLines.some((l) => /其余 13 处未列出/.test(l)))
-    ok('末行给总数与"怎么展开"（不隐瞒）', /共 48 处 \/ 3 个文件/.test(summaryText) && /previewDetail:"full"/.test(summaryText))
-    ok('覆盖情况与 stagedId 仍在', /覆盖情况：/.test(summaryText) && /Staged id: /.test(summaryText))
+    ok('汇总里路径只出现一次/文件（3 个文件 ⇒ 3 行文件头）', summaryLines.filter((l) => /^\[.*\]  \d+ place\(s\)$/.test(l)).length === 3)
+    ok('每文件照实报处数 + 折叠数（16 处 ⇒ 列 3 列 13）', /\]  16 place\(s\)$/.test(summaryLines[3]) && summaryLines.some((l) => /13 more places not listed/.test(l)))
+    ok('末行给总数与"怎么展开"（不隐瞒）', /48 places \/ 3 files/.test(summaryText) && /previewDetail:"full"/.test(summaryText))
+    ok('覆盖情况与 stagedId 仍在', /Coverage:/.test(summaryText) && /Staged id: /.test(summaryText))
     const fullText = render(await call({ ...base, previewDetail: 'full' }), { previewDetail: 'full' })
     const fullLines = fullText.split('\n')
     ok('previewDetail:"full" 仍是逐处两行（-/+ 行 = 2×命中）', fullLines.filter((l) => /^[-+]\d+:/.test(l)).length === 96, `行数=${fullLines.length}`)
@@ -123,7 +123,7 @@ console.log('== 3. 过期校验（preview 后文件被改）==')
     const pv = await call({ action: 'preview', ops: [{ pat: 'const $A = $B;', out: 'let $A = $B;' }], paths: ['src/b.ts'] })
     writeFileSync(f, 'const p = 1;\nconst q = 2;\n')   // 内容变了
     const msg = await athrows(() => call({ action: 'apply', stagedId: pv.stagedId }))
-    ok('apply 被拒（内容哈希不符）', msg !== null && /被改过/.test(msg), (msg ?? '').slice(0, 60))
+    ok('apply 被拒（内容哈希不符）', msg !== null && /changed after the preview/.test(msg), (msg ?? '').slice(0, 60))
     ok('被拒后文件未被写坏', readFileSync(f, 'utf8') === 'const p = 1;\nconst q = 2;\n')
 
     // 回归（子代理审计 D-2）：**匹配数量不变**、只是匹配内容被改过 —— 旧实现只看计数就放行，
@@ -133,7 +133,7 @@ console.log('== 3. 过期校验（preview 后文件被改）==')
     const pv2 = await call({ action: 'preview', ops: [{ pat: 'const $A = $B;', out: 'let $A = $B;' }], paths: ['src/b2.ts'] })
     writeFileSync(g, 'const v = 2;\n')   // 数量相同（仍是 1 处），内容不同
     const msg2 = await athrows(() => call({ action: 'apply', stagedId: pv2.stagedId }))
-    ok('数量不变但内容变了 ⇒ 同样被拒（审批不被绕过）', msg2 !== null && /被改过/.test(msg2), (msg2 ?? '').slice(0, 60))
+    ok('数量不变但内容变了 ⇒ 同样被拒（审批不被绕过）', msg2 !== null && /changed after the preview/.test(msg2), (msg2 ?? '').slice(0, 60))
     ok('被拒后该文件保持外部内容', readFileSync(g, 'utf8') === 'const v = 2;\n')
 
     // 回归（审计 D-5）：带 BOM 的文件改写后 BOM 必须还在（NAPI commitEdits 会剥掉它）
@@ -146,13 +146,13 @@ console.log('== 3. 过期校验（preview 后文件被改）==')
 
     // 回归（审计 D-3）：模板里未绑定的元变量必须**报错**，而不是静默替换成空串
     const badTpl = await athrows(() => call({ action: 'preview', ops: [{ pat: 'const $A = $B;', out: 'let $A = $NOPE;' }], paths: ['src/b2.ts'] }))
-    ok('模板里未绑定的元变量报错（不再静默清空）', badTpl !== null && /不存在的元变量/.test(badTpl), (badTpl ?? '').slice(0, 60))
+    ok('模板里未绑定的元变量报错（不再静默清空）', badTpl !== null && /do not exist in the pattern/.test(badTpl), (badTpl ?? '').slice(0, 60))
     // 契约（审计 D-3）：模板里只有"确实属于 pattern 的元变量"才插值；
     // 其它看起来像元变量的（如 shell 的 $HOME）必须用 \$ 转义，否则**报错**而不是静默吞掉。
     const dollar = renderTemplate('echo "\\$HOME and \\$1" # cost \\$5 and $$', null, '', 'foo')
     ok('转义后的字面美元符号原样输出，$$ 也保留（审计 D-3）', dollar === 'echo "$HOME and $1" # cost $5 and $$', JSON.stringify(dollar))
     const shellTpl = await athrows(() => call({ action: 'preview', ops: [{ pat: 'const $A = $B;', out: 'echo "$HOME"; const $A = $B;' }], paths: ['src/b2.ts'] }))
-    ok('未转义的 shell 变量会被拦下并提示转义', shellTpl !== null && /不存在的元变量/.test(shellTpl) && /\\\$/.test(shellTpl), (shellTpl ?? '').slice(0, 50))
+    ok('未转义的 shell 变量会被拦下并提示转义', shellTpl !== null && /do not exist in the pattern/.test(shellTpl) && /\\\$/.test(shellTpl), (shellTpl ?? '').slice(0, 50))
 }
 
 console.log('== 4. reject ==')
@@ -290,10 +290,10 @@ console.log('== 审计第四轮回归（符号链接 / 0 改动 / 逐 op / 消�
 
     const zero = await call({ action: 'preview', ops: [{ pat: 'NOTHING_AT_ALL($$$)', out: 'x' }], paths: ['src/b.ts'] })
     // stagedId 是**可选**字段：0 改动时直接省略（不能返回 null —— schema 是 string，宿主会判 invalid output）
-    ok('0 改动的预览不入栈（不顶掉真正要用的提案）', !Object.hasOwn(zero, 'stagedId') && zero.message.includes('没有入栈'), JSON.stringify(zero.stagedId))
+    ok('0 改动的预览不入栈（不顶掉真正要用的提案）', !Object.hasOwn(zero, 'stagedId') && zero.message.includes('nothing was staged'), JSON.stringify(zero.stagedId))
 
     const perOp = await call({ action: 'preview', ops: [{ pat: 'const $A = $B;', out: 'let $A = $B;' }, { pat: 'NOTHING_AT_ALL($$$)', out: 'y' }], paths: ['src/b.ts'] })
-    ok('逐 op 命中统计：0 命中的规则被点名', /命中 0 处/.test(perOp.message), (perOp.message.split('\n').find((l) => l.includes('命中 0 处')) ?? '').slice(0, 50))
+    ok('逐 op 命中统计：0 命中的规则被点名', /matched 0 places/.test(perOp.message), (perOp.message.split('\n').find((l) => l.includes('matched 0 places')) ?? '').slice(0, 50))
 }
 
 // ── 覆盖率 / literal 模式 / 后置条件（MCMOD 反馈，抽象成通用能力）──────────
@@ -314,11 +314,11 @@ class ResourceLocationArgument {}
 
     // ① 结构性 pattern：只命中"类型位置" ⇒ 覆盖率必须报出来，且 apply 默认被拒
     const pv = await call({ action: 'preview', ops: [{ pat: 'ResourceLocation', out: 'Identifier' }], paths: ['src/Rename.java'] })
-    ok('预览报"命中 N / 全文出现 M"', /覆盖情况/.test(pv.message) && new RegExp(`命中 ${pv.totalReplacements} / 全文出现 ${total}`).test(pv.message), (pv.message.split('\n').find((l) => /覆盖情况/.test(l)) ?? '').slice(0, 70))
+    ok('预览报"命中 N / 全文出现 M"', /Coverage:/.test(pv.message) && new RegExp(`matched ${pv.totalReplacements} / present in text ${total}`).test(pv.message), (pv.message.split('\n').find((l) => /Coverage:/.test(l)) ?? '').slice(0, 70))
     ok('结构性改名命中 < 全文（漏限定用法）', pv.totalReplacements < total, `${pv.totalReplacements}/${total}`)
-    ok('残留被点名并给出 literal 建议', /仍有 \d+ 处未改到/.test(pv.message) && /mode:"literal"/.test(pv.message))
+    ok('残留被点名并给出 literal 建议', /\d+ places are still unchanged/.test(pv.message) && /mode:"literal"/.test(pv.message))
     const refused = await athrows(() => call({ action: 'apply', stagedId: pv.stagedId }))
-    ok('apply 默认**拒绝**（防新旧混用的半成品）', refused !== null && /拒绝 apply/.test(refused), String(refused).split('\n')[0].slice(0, 60))
+    ok('apply 默认**拒绝**（防新旧混用的半成品）', refused !== null && /apply refused/.test(refused), String(refused).split('\n')[0].slice(0, 60))
     ok('拒绝后文件未被改动', readFileSync(J, 'utf8').includes('ResourceLocation.tryParse'))
 
     // ② force:true 可强推（确实只想改一部分时）
@@ -329,7 +329,7 @@ class ResourceLocationArgument {}
     // ③ literal 模式：一次全覆盖（import/限定名/方法引用/instanceof）
     const lv = await call({ action: 'preview', mode: 'literal', ops: [{ pat: 'ResourceLocation', out: 'Identifier' }], paths: ['src/Rename.java'] })
     ok('literal 模式命中 = 全文出现', lv.totalReplacements === total, `${lv.totalReplacements}/${total}`)
-    ok('literal 预览无残留警告', !/仍有 \d+ 处未改到/.test(lv.message))
+    ok('literal 预览无残留警告', !/\d+ places are still unchanged/.test(lv.message))
     await call({ action: 'apply', stagedId: lv.stagedId })
     const after = readFileSync(J, 'utf8')
     ok('literal 后旧名 0 处、新名 5 处', (after.match(/\bResourceLocation\b/g) ?? []).length === 0 && (after.match(/\bIdentifier\b/g) ?? []).length === 5)
@@ -348,15 +348,15 @@ class ResourceLocationArgument {}
     const V = `${WS}/src/Verify.ts`
     writeFileSync(V, 'const a = 1;\nconst b = 2;\n')
     const vp = await call({ action: 'preview', ops: [{ pat: 'const $A = $B;', out: 'let $A = $B;' }], paths: ['src/Verify.ts'], verify: [{ text: 'const ', expect: 3 }] })
-    ok('verify 不成立时预览也会报出后置条件结果', /后置条件/.test(vp.message) && /期望 3/.test(vp.message), (vp.message.split('\n').find((l) => /后置条件/.test(l)) ?? '').slice(0, 60))
+    ok('verify 不成立时预览也会报出后置条件结果', /Verify:/.test(vp.message) && /expected 3/.test(vp.message), (vp.message.split('\n').find((l) => /Verify:/.test(l)) ?? '').slice(0, 60))
     const vref = await athrows(() => call({ action: 'apply', stagedId: vp.stagedId }))
-    ok('verify 不成立 ⇒ apply 被拒', vref !== null && /后置条件/.test(vref), String(vref).split('\n')[1]?.slice(0, 60) ?? '')
+    ok('verify 不成立 ⇒ apply 被拒', vref !== null && /Verify:/.test(vref), String(vref).split('\n')[1]?.slice(0, 60) ?? '')
     const vok = await call({ action: 'preview', ops: [{ pat: 'const $A = $B;', out: 'let $A = $B;' }], paths: ['src/Verify.ts'], verify: [{ text: 'let ', expect: 2 }] })
     ok('verify 成立 ⇒ apply 通过', (await call({ action: 'apply', stagedId: vok.stagedId })).ok === true)
 
     // ⑥ 含元变量的规则：明确说"未做覆盖统计"（不许让人以为已校验）
     const mv = await call({ action: 'preview', ops: [{ pat: 'const $A = $B;', out: 'var $A = $B;' }], paths: ['src/Verify.ts'] })
-    ok('含元变量的规则会说明未做覆盖统计', /未做.*覆盖统计|含元变量/.test(mv.message), (mv.message.split('\n').find((l) => /元变量/.test(l)) ?? '').slice(0, 60))
+    ok('含元变量的规则会说明未做覆盖统计', /metavariables have \*\*no\*\* full-text coverage stats/.test(mv.message), (mv.message.split('\n').find((l) => /metavariables/.test(l)) ?? '').slice(0, 60))
 }
 
 // ── 刁钻角度（探针实测出来的四个真坑）──────────────────────────────
@@ -368,7 +368,7 @@ console.log('== 10. literal 模式的刁钻角度 ==')
     const c1 = await call({ action: 'preview', mode: 'literal', ops: [{ pat: 'ResourceLocation;\nimport a.b.Other;', out: 'X' }], paths: ['src/crlf.txt'] })
     ok('CRLF 文件：多行 literal 也命中（\\n 容忍 \\r\\n）', c1.totalReplacements === 1, `total=${c1.totalReplacements}`)
     // 覆盖率的两个数必须**自洽**（早先 countOccurrences 只替换了"反斜杠+n" ⇒ CRLF 上 hits=1 而 occurrences=0，实测抓到）
-    ok('CRLF 文件：覆盖率两个数自洽（命中 = 全文出现 = 1）', /命中 1 \/ 全文出现 1/.test(c1.message), c1.message.split('\n').find((l) => /覆盖情况/.test(l))?.slice(0, 70) ?? '')
+    ok('CRLF 文件：覆盖率两个数自洽（命中 = 全文出现 = 1）', /matched 1 \/ present in text 1/.test(c1.message), c1.message.split('\n').find((l) => /Coverage:/.test(l))?.slice(0, 70) ?? '')
     const c2 = await call({ action: 'preview', mode: 'literal', ops: [{ pat: 'ResourceLocation', out: 'Identifier' }], paths: ['src/crlf.txt'] })
     ok('CRLF 文件：词边界不误伤同前缀名（ResourceLocationArgument 类）', c2.totalReplacements === 1, `total=${c2.totalReplacements}`)
     await call({ action: 'apply', stagedId: c2.stagedId })
@@ -402,9 +402,9 @@ console.log('== 10. literal 模式的刁钻角度 ==')
     const big = `${WS}/src/big.txt`
     writeFileSync(big, 'ResourceLocation\n'.repeat(180000))
     const b1 = await call({ action: 'preview', mode: 'literal', ops: [{ pat: 'ResourceLocation', out: 'Identifier' }], paths: ['src/big.txt'] })
-    ok('>2MB 文件被跳过时点名原因（不是一句 No readable files）', /跳过/.test(b1.message) && /MB/.test(b1.message), b1.message.split('\n').slice(0, 3).join(' | ').slice(0, 110))
+    ok('>2MB 文件被跳过时点名原因（不是一句 No readable files）', /skip/i.test(b1.message) && /MB/.test(b1.message), b1.message.split('\n').slice(0, 3).join(' | ').slice(0, 110))
     const mixedPaths = await call({ action: 'preview', mode: 'literal', ops: [{ pat: 'OldName', out: 'NewName' }], paths: ['src/noop.txt', 'src/big.txt'] })
-    ok('有文件被跳过时，消息里同时声明"只统计参与改写的文件"或点名跳过', /只统计|跳过/.test(mixedPaths.message), mixedPaths.message.split('\n').find((l) => /只统计|跳过/.test(l))?.slice(0, 90) ?? '')
+    ok('有文件被跳过时，消息里同时声明"只统计参与改写的文件"或点名跳过', /only count files that actually took part|skip/i.test(mixedPaths.message), mixedPaths.message.split('\n').find((l) => /only count files that actually took part|skip/i.test(l))?.slice(0, 90) ?? '')
 
     // ⑦ BOM 与 UTF-16：前者保留 BOM，后者被当二进制跳过（不允许"静默 0 命中"）
     const B = `${WS}/src/bom.txt`
@@ -415,14 +415,14 @@ console.log('== 10. literal 模式的刁钻角度 ==')
     const U = `${WS}/src/u16.txt`
     writeFileSync(U, Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from('old old', 'utf16le')]))
     const u1 = await call({ action: 'preview', mode: 'literal', ops: [{ pat: 'old', out: 'new' }], paths: ['src/u16.txt'] })
-    ok('UTF-16/二进制文件被跳过（不是静默当 0 命中）', u1.totalReplacements === 0 && /跳过|binary|No readable/.test(u1.message), u1.message.split('\n')[0].slice(0, 70))
+    ok('UTF-16/二进制文件被跳过（不是静默当 0 命中）', u1.totalReplacements === 0 && /skip|binary|No readable/i.test(u1.message), u1.message.split('\n')[0].slice(0, 70))
 
     // ⑧ 混合模式：一条 structural + 一条 literal，顺序保留（structural 那条会留残留 ⇒ 用 force 接受"只改一部分"）
     const M = `${WS}/src/mix.java`
     writeFileSync(M, 'class A { ResourceLocation f() { return ResourceLocation.tryParse("x"); } }\n')
     const mixPv = await call({ action: 'preview', ops: [{ pat: 'ResourceLocation', out: 'Identifier' }, { pat: 'tryParse', out: 'parse', mode: 'literal' }], paths: ['src/mix.java'] })
     const mixApplied = await athrows(() => call({ action: 'apply', stagedId: mixPv.stagedId }))
-    ok('混合模式下若 structural 那条有残留 ⇒ apply 照旧被拒（护栏对整体生效）', mixApplied !== null && /拒绝 apply/.test(mixApplied), String(mixApplied).split('\n')[0].slice(0, 60))
+    ok('混合模式下若 structural 那条有残留 ⇒ apply 照旧被拒（护栏对整体生效）', mixApplied !== null && /apply refused/.test(mixApplied), String(mixApplied).split('\n')[0].slice(0, 60))
     await call({ action: 'apply', stagedId: mixPv.stagedId, force: true })
     ok('混合模式（structural + literal 逐规则）force 后都生效', readFileSync(M, 'utf8').includes('Identifier.parse'), readFileSync(M, 'utf8').slice(0, 70))
 }
@@ -434,8 +434,8 @@ console.log('== 13. 残留口径（修正）==')
     const KEEP = `${WS}/src/keep-anchor.js`
     writeFileSync(KEEP, '// ANCHOR\nconst x = 1\n')
     const pv = await call({ action: 'preview', ops: [{ pat: '// ANCHOR', out: '// inserted line\n// ANCHOR', mode: 'literal' }], paths: [KEEP] })
-    const covLine = String(pv.message).split('\n').find((l) => /覆盖情况|仍有/.test(l)) ?? ''
-    ok('替换文本含旧文本时不报残留', Boolean(pv.stagedId) && !/仍有 \d+ 处未改到/.test(pv.message), covLine.slice(0, 90))
+    const covLine = String(pv.message).split('\n').find((l) => /Coverage:|places are still unchanged/.test(l)) ?? ''
+    ok('替换文本含旧文本时不报残留', Boolean(pv.stagedId) && !/\d+ places are still unchanged/.test(pv.message), covLine.slice(0, 90))
     const ap = await call({ action: 'apply', stagedId: pv.stagedId })
     ok('该改写无需 force 即可落盘', ap.ok === true && readFileSync(KEEP, 'utf8').includes('// inserted line\n// ANCHOR'), `ok=${ap.ok}`)
 
@@ -443,7 +443,7 @@ console.log('== 13. 残留口径（修正）==')
     const TWO = `${WS}/src/keep-two.js`
     writeFileSync(TWO, 'const beta = 1\nconst beta = 2\n')
     const pv2 = await call({ action: 'preview', ops: [{ pat: 'beta', out: 'betaOf(beta)', mode: 'literal' }], paths: [TWO] })
-    ok('literal 多处 + 替换含旧文本：命中 2/2 且无残留', /命中 2 \/ 全文出现 2/.test(pv2.message) && !/仍有 \d+ 处未改到/.test(pv2.message), String(pv2.message).split('\n').find((l) => /覆盖情况|仍有/.test(l)) ?? '')
+    ok('literal 多处 + 替换含旧文本：命中 2/2 且无残留', /matched 2 \/ present in text 2/.test(pv2.message) && !/\d+ places are still unchanged/.test(pv2.message), String(pv2.message).split('\n').find((l) => /Coverage:|places are still unchanged/.test(l)) ?? '')
     const ap2 = await call({ action: 'apply', stagedId: pv2.stagedId })
     ok('落盘后是新文本（旧文本仍在文件里但属本次写入）', ap2.ok === true && readFileSync(TWO, 'utf8').trim() === 'const betaOf(beta) = 1\nconst betaOf(beta) = 2', readFileSync(TWO, 'utf8').slice(0, 60))
 }
@@ -459,7 +459,7 @@ console.log('== 14. 写入锁 + effectState（照 dsh-ops 抄的两条）==')
     writeFileSync(lockPath, JSON.stringify({ pid: 999999, file: LOCKED, at: new Date().toISOString() }))
     let contention = null
     try { await call({ action: 'apply', stagedId: pv.stagedId }) } catch (error) { contention = error }
-    ok('别人持锁时 apply 明确报错（而不是硬写）', contention !== null && /另一个进程正在写这个文件/.test(contention.message), String(contention?.message ?? '').slice(0, 70))
+    ok('别人持锁时 apply 明确报错（而不是硬写）', contention !== null && /Another process is writing this file/.test(contention.message), String(contention?.message ?? '').slice(0, 70))
     ok('被锁挡下时文件未被改动', readFileSync(LOCKED, 'utf8') === 'const locked = 1\n')
     // 这条同时覆盖 effectState 的**接线**（写盘阶段失败 ⇒ 必须带上"写没写进去"）
     ok('写盘阶段失败带 effectState: none（结构化字段也在）', /effectState: none/.test(String(contention?.message)) && contention?.effectState === 'none', String(contention?.effectState))
@@ -482,13 +482,13 @@ console.log('== 14. 写入锁 + effectState（照 dsh-ops 抄的两条）==')
     let partial = null
     try { await call({ action: 'apply', stagedId: pv2.stagedId }) } catch (error) { partial = error }
     try { chmodSync(RO, 0o666) } catch { /* ignore */ }
-    const blockedEarly = partial !== null && /未写入任何文件|这个文件没有被写入/.test(partial.message)
+    const blockedEarly = partial !== null && /no files were written|this file was not written/.test(partial.message)
     if (blockedEarly) {
-        ok('第二个文件写不了时：**预检就拦下**（不会写一半）', /未写入任何文件|这个文件没有被写入/.test(partial.message) && readFileSync(OKF, 'utf8') === 'const a = 1\n', String(partial.message).split('\n')[0]?.slice(0, 70) ?? '')
+        ok('第二个文件写不了时：**预检就拦下**（不会写一半）', /no files were written|this file was not written/.test(partial.message) && readFileSync(OKF, 'utf8') === 'const a = 1\n', String(partial.message).split('\n')[0]?.slice(0, 70) ?? '')
     }
     else if (partial !== null) {
         // 真的走到部分失败（例如某些平台的 rename 晚失败）⇒ effectState 必须说清"写没写进去"
-        ok('部分失败时报 effectState: applied（并列出已写入的文件）', /effectState: applied/.test(partial.message) && /已写入（1）/.test(partial.message), String(partial.message).split('\n').pop()?.slice(0, 80) ?? '')
+        ok('部分失败时报 effectState: applied（并列出已写入的文件）', /effectState: applied/.test(partial.message) && /Wrote \(1\)/.test(partial.message), String(partial.message).split('\n').pop()?.slice(0, 80) ?? '')
         ok('错误对象上带结构化 effectState（别让调用方猜）', partial.effectState === 'applied', String(partial.effectState))
     }
     else ok('本平台允许覆盖只读文件 ⇒ 两种部分失败场景都不可复现（跳过）', true)
@@ -515,7 +515,7 @@ console.log('== 26. 批量改名反馈：二进制不占预算 / 转义变体提
     const budget = await call({ action: 'preview', mode: 'literal', ops: [{ pat: 'OLDNAME', out: 'NEWNAME' }], paths: [B] })
     ok('二进制不占文件预算：5 个 txt 全部扫到', budget.filesSearched === 5, String(budget.filesSearched))
     ok('limitReached 为 false', budget.limitReached === false, String(budget.limitReached))
-    ok('跳过的二进制数量写进回执（不静默）', /跳过 250 个二进制文件/.test(String(budget.message)), String(budget.message).split('\n')[1]?.slice(0, 60) ?? '')
+    ok('跳过的二进制数量写进回执（不静默）', /skipped 250 binary files/.test(String(budget.message)), String(budget.message).split('\n')[1]?.slice(0, 60) ?? '')
 
     // ② 0 命中的 literal 规则：报出转义变体 + 位置（正斜杠规则 vs 反斜杠正文）
     const V = `${WS}/variant`
@@ -523,8 +523,8 @@ console.log('== 26. 批量改名反馈：二进制不占预算 / 转义变体提
     writeFileSync(`${V}/single.txt`, 'D:\\x\\MCMOD\n')
     writeFileSync(`${V}/double.txt`, 'D:\\\\x\\\\MCMOD\n')
     const variant = await call({ action: 'preview', mode: 'literal', ops: [{ pat: 'D:/x/MCMOD', out: 'D:/x/New' }], paths: [V] })
-    ok('0 命中时报出转义变体（含位置）', /转义变体/.test(String(variant.message)) && /single\.txt:1/.test(String(variant.message)), String(variant.message).split('\n').find((l) => /转义变体/.test(l))?.slice(0, 90) ?? '(无)')
-    ok('变体提示只出现一次（Note 去重）', (String(variant.message).match(/转义变体/g) ?? []).length === 1, String((String(variant.message).match(/转义变体/g) ?? []).length))
+    ok('0 命中时报出转义变体（含位置）', /escape variants\*\* of the same path/.test(String(variant.message)) && /single\.txt:1/.test(String(variant.message)), String(variant.message).split('\n').find((l) => /escape variants\*\* of the same path/.test(l))?.slice(0, 90) ?? '(无)')
+    ok('变体提示只出现一次（Note 去重）', (String(variant.message).match(/escape variants\*\* of the same path/g) ?? []).length === 1, String((String(variant.message).match(/escape variants\*\* of the same path/g) ?? []).length))
 
     // ②b variants:true：一条规则覆盖三种转义形态（后果要在预览里说清）
     const VT = `${WS}/variants`
@@ -537,7 +537,7 @@ console.log('== 26. 批量改名反馈：二进制不占预算 / 转义变体提
     const opsV = [{ pat: rawPat, out: rawOut, variants: true }]
     const vp = await call({ action: 'preview', mode: 'literal', ops: opsV, paths: [VT] })
     ok('variants:true 一次覆盖三种形态（3 处）', vp.totalReplacements === 3, String(vp.totalReplacements))
-    ok('预览明确说明会一并替换 3 种形态', /一并替换了 3 种转义形态/.test(String(vp.message)), String(vp.message).split('\n').find((l) => /variants:true/.test(l))?.slice(0, 80) ?? '')
+    ok('预览明确说明会一并替换 3 种形态', /also replaced 3 escape forms/.test(String(vp.message)), String(vp.message).split('\n').find((l) => /variants:true/.test(l))?.slice(0, 80) ?? '')
     await call({ action: 'apply', stagedId: vp.stagedId, ops: opsV })
     ok('三种形态各自保持原风格', readFileSync(`${VT}/back.txt`, 'utf8').startsWith(String.raw`D:\Work\Minecraft`)
         && readFileSync(`${VT}/fwd.txt`, 'utf8').startsWith('D:/Work/Minecraft')
@@ -561,10 +561,10 @@ console.log('== 26. 批量改名反馈：二进制不占预算 / 转义变体提
     // ②d 复核反馈（可选提示）：0 命中时提示要按模式分支（literal 不该指 ast_test_rule）
     const lit0 = await call({ action: 'preview', mode: 'literal', paths: [OS], ops: [{ pat: String.raw`D:\Old\Path`, out: 'X' }] })
     ok('literal 0 命中：提示查转义形态/wordBoundary，而不是 ast_test_rule',
-        /严格字面匹配/.test(String(lit0.message)) && /variants:true/.test(String(lit0.message)) && !/先用 ast_test_rule 验证/.test(String(lit0.message)),
+        /strict literal match/.test(String(lit0.message)) && /variants:true/.test(String(lit0.message)) && !/check it with ast_test_rule first/.test(String(lit0.message)),
         String(lit0.message).split('\n')[1]?.slice(0, 90) ?? '')
     const st0 = await call({ action: 'preview', mode: 'structural', paths: [OS], ops: [{ pat: 'NOTHING_AT_ALL($$$)', out: 'X' }] })
-    ok('structural 0 命中：仍提示 ast_test_rule', /先用 ast_test_rule 验证/.test(String(st0.message)), String(st0.message).split('\n').find((l) => /命中 0 处/.test(l))?.slice(0, 60) ?? '')
+    ok('structural 0 命中：仍提示 ast_test_rule', /check it with ast_test_rule first/.test(String(st0.message)), String(st0.message).split('\n').find((l) => /matched 0 places/.test(l))?.slice(0, 60) ?? '')
 
     // ③ UTF-16 文件：明确报编码，而不是 "looks binary"
     const U = `${WS}/utf16`

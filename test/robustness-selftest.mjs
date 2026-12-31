@@ -95,7 +95,7 @@ try {
 } catch (error) {
     // **在子进程里归类**，别让父进程去猜消息文本（踩过：错误消息很长，父进程截断后就把"真正原因"切掉了 ⇒ 偶发假红）
     const m = String(error.message)
-    const kind = /另一个进程正在写这个文件/.test(m) ? 'LOCK' : (/文件在预览之后被改过/.test(m) ? 'STALE' : 'OTHER')
+    const kind = /Another process is writing this file/.test(m) ? 'LOCK' : (/Files changed after the preview/.test(m) ? 'STALE' : 'OTHER')
     // CI 的 Windows runner 上偶发被杀软/文件占用挡成 EPERM/EBUSY（不是锁冲突，但也**什么都没写**）。
     // 把 effectState 单独打出来，父进程才能区分"安全的 OTHER"与"真的写了一半"。
     const effect = /effectState: (none|applied|unknown)/.exec(m)?.[1] ?? 'unknown'

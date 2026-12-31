@@ -3,7 +3,7 @@
  * test-changed —— **改哪里测哪里**（默认工作方式；全量只在改到公共面/发布面时跑）。
  *
  * 为什么不是"只跑我改的那一个文件"：这几天真踩过的坑**都是跨面的** ——
- *   · schema 预算闸门住在 `toolkit-help-selftest` 里（改任何工具的 schema 都可能触发它）
+ *   · schema 预算闸门住在 `toolkit-check-selftest` 里（改任何工具的 schema 都可能触发它）
  *   · `ast_edit` 的整组覆盖洞藏在 `writepath-fuzz-selftest` 里
  *   · 发布面漂移（份数/日期/声明）住在 `docs-claims-selftest` 与 `bin/check-package.mjs`
  * 所以：**受影响的套件（按改动文件映射）+ 一组秒级全局门**，两者都要跑。
@@ -59,11 +59,12 @@ const RULES = [
 
     // diff 引擎 / 帮助 / 文档缓存
     { re: /^lib\/diff\.js$|^lib\/diff\//, suites: ['diff', 'diff-engine'], why: '自研 diff 引擎' },
-    { re: /^lib\/help\//, suites: ['help-topics', 'toolkit-help'], why: '按需帮助' },
-    { re: /^lib\/doc-cache\.js$/, suites: ['help-topics', 'toolkit-help', 'docs-claims'], why: '文档缓存' },
+    { re: /^lib\/check\//, suites: ['toolkit-check'], why: '插件状态检查' },
+    { re: /^lib\/status\.js$/, suites: ['toolkit-check', 'host-surface', 'volatile-refresh'], why: '状态台账' },
+    { re: /^lib\/skills\.js$/, suites: ['toolkit-check', 'host-surface'], why: 'skill 注册' },
 
     // 工具脚本
-    { re: /^scripts\//, suites: ['toolkit-help'], why: 'schema 度量脚本' },
+    { re: /^scripts\//, suites: ['toolkit-check'], why: 'schema 度量脚本' },
     { re: /^bin\//, suites: ['volatile-refresh'], why: '安装/巡检脚本' },
 
     // 文档与发布面（快）
@@ -76,7 +77,7 @@ const RULES = [
 /** 每次都要跑的**秒级**全局门（成本 ~2 s，专治"改了 A 却崩在 B"） */
 const ALWAYS = [
     { kind: 'suite', name: 'docs-claims', why: '发布面声明/日期/份数' },
-    { kind: 'suite', name: 'toolkit-help', why: 'schema 预算闸门' },
+    { kind: 'suite', name: 'toolkit-check', why: 'schema 预算闸门' },
     { kind: 'suite', name: 'schema-purpose', why: '用途句/动词表/参数说明地板' },
     { kind: 'suite', name: 'output-contract', why: '参数面/输出形状钉子' },
     { kind: 'script', name: 'bin/check-package.mjs', why: '发布面与磁盘一致性' },

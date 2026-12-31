@@ -12,14 +12,14 @@
     {
       "name": "ast_search",
       "family": "ast",
-      "bytes": 2615,
-      "approximateTokens": 654
+      "bytes": 2647,
+      "approximateTokens": 662
     },
     {
       "name": "ast_dump_tree",
       "family": "ast",
-      "bytes": 1005,
-      "approximateTokens": 252
+      "bytes": 997,
+      "approximateTokens": 250
     },
     {
       "name": "ast_test_rule",
@@ -46,12 +46,6 @@
       "approximateTokens": 1183
     },
     {
-      "name": "toolkit_help",
-      "family": "help",
-      "bytes": 1112,
-      "approximateTokens": 278
-    },
-    {
       "name": "session_list",
       "family": "session",
       "bytes": 2335,
@@ -76,10 +70,16 @@
       "approximateTokens": 181
     },
     {
+      "name": "toolkit_check",
+      "family": "status",
+      "bytes": 482,
+      "approximateTokens": 121
+    },
+    {
       "name": "table_diff",
       "family": "table",
-      "bytes": 4584,
-      "approximateTokens": 1146
+      "bytes": 4568,
+      "approximateTokens": 1142
     },
     {
       "name": "table_peek",
@@ -91,8 +91,8 @@
   "families": {
     "ast": {
       "tools": 4,
-      "bytes": 8822,
-      "approximateTokens": 2206
+      "bytes": 8846,
+      "approximateTokens": 2212
     },
     "checkpoint": {
       "tools": 1,
@@ -109,40 +109,40 @@
       "bytes": 4729,
       "approximateTokens": 1183
     },
-    "help": {
-      "tools": 1,
-      "bytes": 1112,
-      "approximateTokens": 278
-    },
     "session": {
       "tools": 4,
       "bytes": 5368,
       "approximateTokens": 1342
     },
+    "status": {
+      "tools": 1,
+      "bytes": 482,
+      "approximateTokens": 121
+    },
     "table": {
       "tools": 2,
-      "bytes": 6252,
-      "approximateTokens": 1563
+      "bytes": 6236,
+      "approximateTokens": 1559
     }
   },
   "total": {
     "tools": 14,
-    "bytes": 33766,
-    "approximateTokens": 8442
+    "bytes": 33144,
+    "approximateTokens": 8286
   },
   "resident": {
-    "toolSchemas": 33766,
-    "routingSection": 649,
-    "bytes": 34415,
-    "approximateTokens": 8604
+    "toolSchemas": 33144,
+    "routingSection": 755,
+    "bytes": 33899,
+    "approximateTokens": 8475
   },
   "routingSection": {
-    "bytes": 649,
-    "approximateTokens": 163,
+    "bytes": 755,
+    "approximateTokens": 189,
     "lines": 6
   },
   "onDemand": {
     "path": "docs/TOOLKIT.md",
-    "bytes": 62786
+    "bytes": 73353
   }
 }

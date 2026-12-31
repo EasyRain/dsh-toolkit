@@ -69,10 +69,10 @@ if (addonsRow && darktideRow) {
     ok('last 在 Darktide 视角解析到 Darktide 会话', fromDarktide.startsWith(darktideId), fromDarktide.split(/\s+/)[0])
     ok('两个视角解析到不同会话（多工作区不再串台）', !fromAddons.startsWith(darktideId) && !fromDarktide.startsWith(addonsId))
  // `last` 的解析依据必须打在输出里，否则"本会话恰好全局最新"时无法判定作用域（Darktide 卡在这里）
-    ok('输出写明 last 的解析依据', /last 按调用方工作区解析|last = 全局最新/.test(fromDarktide), fromDarktide.split('［')[1]?.slice(0, 80) ?? '(no bracket)')
-    ok('依据行给出对照或明说无法区分', /全局最新是|无法区分作用域|last = 全局最新/.test(fromDarktide))
+    ok('输出写明 last 的解析依据', /last resolved by caller workspace|last = global newest/.test(fromDarktide), fromDarktide.split('[')[1]?.slice(0, 80) ?? '(no bracket)')
+    ok('依据行给出对照或明说无法区分', /the global newest is|cannot distinguish scoping|last = global newest/.test(fromDarktide))
     const noExecPeek = await by('session_peek').execute({ session: 'last', tail: 1 }, {})
-    ok('拿不到调用方工作区时明说未按工作区限定', /未按工作区限定/.test(noExecPeek), noExecPeek.split('［')[1]?.slice(0, 60) ?? '(no bracket)')
+    ok('拿不到调用方工作区时明说未按工作区限定', /not scoped to a workspace/.test(noExecPeek), noExecPeek.split('[')[1]?.slice(0, 60) ?? '(no bracket)')
 
     // 显式 id 不应被 cwd 限制
     const explicit = await peek.execute({ session: darktideId, tail: 1 }, execFor('D:/DshWorkSpace/Addons'))
@@ -83,7 +83,7 @@ if (addonsRow && darktideRow) {
     ok('显式 cwd 覆盖会话默认', byCwd.startsWith(darktideId), byCwd.split(/\s+/)[0])
 
     // 坏帧提示：正常日志不应出现告警；导出也应能跑
-    ok('正常日志不报坏帧', !/解码失败/.test(fromAddons), fromAddons.split('\n')[0].slice(0, 80))
+    ok('正常日志不报坏帧', !/failed to decode/.test(fromAddons), fromAddons.split('\n')[0].slice(0, 80))
     const out = mkdtempSync(join(tmpdir(), 'dsh-toolkit-sess-'))
     const to = join(out, 'export.jsonl')
     const exported = await by('session_export').execute({ session: addonsId, to, format: 'jsonl' }, execFor('D:/DshWorkSpace/Addons'))
@@ -115,9 +115,9 @@ console.log('== 审计修复回归（子代理审计，全部有最小复现）=
     ok('正常 pattern 不误报', catastrophicHint('tools/pre-execute') === null && catastrophicHint('foo.*bar') === null)
 
     // M7/M8/L16：坏帧/坏行/空文件/非 UTF-8 都必须外显，不能静默 0 events
-    ok('空文件告警', decodeNotes({ frames: 0, bad: 0, badLines: 0, bytes: 0, text: '' }).some((n) => /文件是空的/.test(n)))
-    ok('非 zstd 告警', decodeNotes({ frames: 0, bad: 0, badLines: 0, bytes: 100, text: 'x' }).some((n) => /不是会话日志/.test(n)))
-    ok('坏行告警', decodeNotes({ frames: 1, bad: 0, badLines: 2, bytes: 100, text: 'x' }).some((n) => /无法解析/.test(n)))
+    ok('空文件告警', decodeNotes({ frames: 0, bad: 0, badLines: 0, bytes: 0, text: '' }).some((n) => /file is empty/.test(n)))
+    ok('非 zstd 告警', decodeNotes({ frames: 0, bad: 0, badLines: 0, bytes: 100, text: 'x' }).some((n) => /not a session log/.test(n)))
+    ok('坏行告警', decodeNotes({ frames: 1, bad: 0, badLines: 2, bytes: 100, text: 'x' }).some((n) => /failed to parse/.test(n)))
     ok('非 UTF-8 告警', decodeNotes({ frames: 1, bad: 0, badLines: 0, bytes: 100, text: 'a\uFFFDb' }).some((n) => /U\+FFFD/.test(n)))
 
     // H4：导出目标保护 —— 拒绝覆盖会话日志 / 已存在文件需 overwrite
@@ -137,7 +137,7 @@ console.log('== 审计修复回归（子代理审计，全部有最小复现）=
         // `join(undefined, …)` 会抛 TypeError（断言会假红）。目标目录在两种平台上都对应"~/.dsh/sessions"。
         try { await exp.execute({ session: idMatch[1], to: join(join(homedir(), '.dsh', 'sessions'), 'nope.jsonl') }) }
         catch (e) { guard = e.message }
-        ok('拒绝写入会话日志目录', guard !== null && /拒绝写入会话日志目录|不存在|ENOENT/.test(guard), (guard ?? '').slice(0, 60))
+        ok('拒绝写入会话日志目录', guard !== null && /refused to write inside the session log directory|does not exist|ENOENT/.test(guard), (guard ?? '').slice(0, 60))
     } else {
         ok('（没取到会话 id，跳过导出目标断言）', true)
     }
@@ -243,13 +243,13 @@ console.log('\n== 谓词 / 重列 / 缓存 / 跨会话检索（合成语料） =
         const empty = await by('session_list').execute({ where: { empty: true }, fields: ['id', 'events', 'integrity'], limit: 50 })
         ok('where.empty 只命中结构空会话', /session-empty-1/.test(empty) && !/session-normal-1/.test(empty), empty.split('\n').slice(2).join(' | ').slice(0, 120))
         // 这一次是全块里**第一次**触到重列 ⇒ 必须是真解码（后面的调用都应命中缓存）
-        ok('首次重列会解码（说明里有"本次解码 N 个"）', /本次解码 [1-9]/.test(empty), (empty.match(/本次解码.*?ms/) ?? [''])[0])
+        ok('首次重列会解码（说明里有"本次解码 N 个"）', /decoded [1-9]/.test(empty), (empty.match(/decoded.*?ms/) ?? [''])[0])
 
         const first = await by('session_list').execute({ fields: ['id', 'events', 'turns', 'title'], limit: 50 })
         ok('fields 触发重列并给出 events/turns', /session-normal-1[\s\S]*events=6/.test(first), first.split('\n').find((l) => l.includes('normal')) ?? '')
         ok('title 从 session/title 事件取到', /title="正常会话标题"/.test(first))
         const second = await by('session_list').execute({ fields: ['id', 'events'], limit: 50 })
-        ok('第二次命中缓存（本次解码 0 个）', /本次解码 0 个/.test(second), (second.match(/本次解码.*?ms/) ?? [''])[0])
+        ok('第二次命中缓存（本次解码 0 个）', /decoded 0 session/.test(second), (second.match(/decoded.*?ms/) ?? [''])[0])
 
         // seq 缺号**不是**健康信号（真数据推翻过：子代理用父会话计数、早期日志用宿主全局计数）
         const integ = await by('session_list').execute({ fields: ['id', 'integrity'], limit: 50 })
@@ -259,7 +259,7 @@ console.log('\n== 谓词 / 重列 / 缓存 / 跨会话检索（合成语料） =
         ok('坏帧的会话判 torn 并被谓词筛出', /session-torn-1[\s\S]*integrity=torn/.test(torn), torn.split('\n').slice(2).join(' | ').slice(0, 100))
         let gapsRejected = false
         try { await by('session_list').execute({ where: { integrity: 'gaps' } }) }
-        catch (e) { gapsRejected = /只能.*ok \/ torn \/ unreadable/.test(String(e?.message ?? e)) }
+        catch (e) { gapsRejected = /must be ok \/ torn \/ unreadable/.test(String(e?.message ?? e)) }
         ok('integrity:"gaps" 被引导拒绝（不是静默空结果）', gapsRejected)
 
         const search = await by('session_read').execute({ pattern: 'needle', scope: 'all', limit: 50, maxHitsPerSession: 2 })
@@ -286,18 +286,18 @@ console.log('\n== 谓词 / 重列 / 缓存 / 跨会话检索（合成语料） =
             try { await fn(); ok(label, false, '没有报错（静默接受）') }
             catch (error) { ok(label, pattern.test(String(error?.message ?? error)), String(error?.message ?? error).slice(0, 80)) }
         }
-        await bad(() => by('session_list').execute({ where: [] }), /where 必须是对象/, '姿势：where 给数组 ⇒ 报错而不是"标了 filtered 却没筛"')
-        await bad(() => by('session_list').execute({ where: { empty: 'yes' } }), /where\.empty 必须是 boolean/, '姿势：where.empty 给字符串 ⇒ 报错')
-        await bad(() => by('session_list').execute({ where: { olderThanDays: 'abc' } }), /必须是 number/, '姿势：olderThanDays 给 NaN ⇒ 报错（否则比较恒 false，静默空）')
-        await bad(() => by('session_list').execute({ where: { olderThanDays: -5 } }), /非负有限数/, '姿势：olderThanDays 给负数 ⇒ 报错')
-        await bad(() => by('session_list').execute({ where: { minBytes: 100, maxBytes: 10 } }), /区间反了/, '姿势：minBytes > maxBytes ⇒ 报错并说明永远筛不出东西')
-        await bad(() => by('session_list').execute({ fields: 'id' }), /必须是字符串数组/, '姿势：fields 给字符串 ⇒ 报错')
-        await bad(() => by('session_list').execute({ fields: ['bogus'] }), /fields 不认识 bogus/, '姿势：fields 有未知列 ⇒ 报错并列出可用列')
-        await bad(() => by('session_list').execute({ sort: 'bogus' }), /sort 只能是/, '姿势：sort 给未知值 ⇒ 报错')
-        await bad(() => by('session_read').execute({ pattern: 'needle', scope: 'all', session: 'session-a' }), /不接受 session/, '姿势：scope=all 又给 session ⇒ 报错')
-        await bad(() => by('session_read').execute({ pattern: '(a+)+$', scope: 'all' }), /灾难性回溯/, '姿势：跨会话也拦灾难性回溯')
+        await bad(() => by('session_list').execute({ where: [] }), /where must be an object/, '姿势：where 给数组 ⇒ 报错而不是"标了 filtered 却没筛"')
+        await bad(() => by('session_list').execute({ where: { empty: 'yes' } }), /where\.empty must be boolean/, '姿势：where.empty 给字符串 ⇒ 报错')
+        await bad(() => by('session_list').execute({ where: { olderThanDays: 'abc' } }), /must be number/, '姿势：olderThanDays 给 NaN ⇒ 报错（否则比较恒 false，静默空）')
+        await bad(() => by('session_list').execute({ where: { olderThanDays: -5 } }), /non-negative finite number/, '姿势：olderThanDays 给负数 ⇒ 报错')
+        await bad(() => by('session_list').execute({ where: { minBytes: 100, maxBytes: 10 } }), /range is inverted/, '姿势：minBytes > maxBytes ⇒ 报错并说明永远筛不出东西')
+        await bad(() => by('session_list').execute({ fields: 'id' }), /must be an array of strings/, '姿势：fields 给字符串 ⇒ 报错')
+        await bad(() => by('session_list').execute({ fields: ['bogus'] }), /fields does not recognize bogus/, '姿势：fields 有未知列 ⇒ 报错并列出可用列')
+        await bad(() => by('session_list').execute({ sort: 'bogus' }), /sort must be/, '姿势：sort 给未知值 ⇒ 报错')
+        await bad(() => by('session_read').execute({ pattern: 'needle', scope: 'all', session: 'session-a' }), /does not accept session/, '姿势：scope=all 又给 session ⇒ 报错')
+        await bad(() => by('session_read').execute({ pattern: '(a+)+$', scope: 'all' }), /catastrophic backtracking/, '姿势：跨会话也拦灾难性回溯')
         const gFlags = await by('session_read').execute({ pattern: 'needle', flags: 'gi', scope: 'all', limit: 5 })
-        ok('姿势：跨会话带 g 标志会剥掉并说明', /flags 里的 g\/y 已剥掉/.test(gFlags), gFlags.split('\n').slice(-1)[0].slice(0, 80))
+        ok('姿势：跨会话带 g 标志会剥掉并说明', /g\/y stripped from flags/.test(gFlags), gFlags.split('\n').slice(-1)[0].slice(0, 80))
     }
     finally {
         if (oldHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = oldHome

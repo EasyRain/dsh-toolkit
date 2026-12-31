@@ -1,8 +1,8 @@
 # dsh-toolkit
 
-> A **host-side plugin** for the [DeepSeek Harness](https://github.com/deepseek-ai) (DSH) desktop app: **14 tools in 6 families** — table diff, AST search/rewrite, session logs, checkpoint/rewind, download, and file read/write/**diff** — plus on-demand help.
+> A **host-side plugin** for the [DeepSeek Harness](https://github.com/deepseek-ai) (DSH) desktop app: **14 tools in 6 families** — table diff, AST search/rewrite, session logs, checkpoint/rewind, download, and file read/write/**diff** — plus an always-on `toolkit_check` status tool and on-demand usage docs delivered as two host skills.
 >
-> 给 DSH 桌面端用的自有宿主插件：一个插件，六族 14 个工具。[中文说明 →](README.zh-CN.md)
+> A host-side plugin for the DSH desktop app. [Chinese README →](README.zh-CN.md)
 
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![tests](https://img.shields.io/badge/tests-37%20suites%20passing-brightgreen.svg)](#development)
@@ -15,7 +15,8 @@
 | Find code by **syntax structure**, or rewrite it structurally | `ast_search` (read-only) / `ast_edit` (rewrite: preview → apply) |
 | "How did we decide this last time?" / diff two past sessions | `session_list` / `session_read` / `session_diff` / `session_export` |
 | Snapshot before a risky change, roll back if it breaks | checkpoint (create → diff → restore, preview by default) |
-| "How do I use this plugin / what are the gotchas?" | `toolkit_help` (fetched on demand, zero standing context cost) |
+| "Which families are enabled / is the plugin healthy?" | `toolkit_check` (always on) |
+| "How do I use this plugin / what are the gotchas?" | load the `dsh-toolkit` skill on demand; the ast-grep rule guide is `dsh-toolkit-ast-rules` |
 
 **Two things this plugin cares about most**
 
@@ -30,7 +31,7 @@
 - **Download (1)** — `download`, one tool with `action`: `start` (default; `probe:true` first), `probe` (measure only, writes nothing), `status` (progress/speed/chunk health, including "the worker died but the `.part` is still there" ⇒ resumable) and `cancel` (keeps the `.part` by default). Zero-dependency multi-connection engine: Range chunks + resume + sha256 + system-proxy detection (Windows registry → PAC → env vars → common local proxy ports; **no proxy software required**, and `proxy:"direct"` forces a direct connection).
 - **File (1)** — `file` with ten actions: `read` (encoding detection, multi-file/ranges, OOXML text), `stat`, **`diff`** (file vs proposed content: one trimmed hunk, paged, old/new sha256, read-only), `write` (atomic, CAS), `edit`, `replace`, `copy`, `move`, `remove`, `mkdir`.
 - **Checkpoint / rewind (1)** — `checkpoint`, one tool with seven actions: `create` (snapshot; `estimate:true` only walks and reports), `list`, `diff`, `restore` (preview by default — `confirm:true` to write), `prune`, `journal` (automatic pre-images) and `journal_restore` (roll a single file back), plus the `/checkpoint` and `/rewind` commands and three host hooks (`fs/write-intent`, `fs/edit-intent`, `tools/pre-execute`) that keep a pre-image of any file about to be written.
-- **Help (1)** — `toolkit_help` with topics (the family notes) **and the vendored ast-grep rule guide** (MIT): `overview` / `table-diff` / `file` / `checkpoint` / `session` / `ast` / `ast-rules` / `gotchas` / `full`.
+- **Status check (1)** — `toolkit_check`, always on: reports each family's enabled/registered state, missing tools and load errors, slash commands, skills and optional dependency probes. The usage guide ships as two host skills — `dsh-toolkit` (tool selection, per-family usage, pitfalls) and `dsh-toolkit-ast-rules` (the adapted ast-grep rule guide, MIT) — so the docs cost nothing until a skill is loaded.
 
 ## Install
 
@@ -48,8 +49,8 @@ pnpm add file:<path>/to/dsh-toolkit               # from a local checkout (Windo
 # 2) add "dsh-toolkit" to dsh.profile.bundles in that profile's package.json
 #    (write the JSON back WITHOUT a BOM — DSH parses it strictly)
 
-# 3) restart DSH, then open Settings → 工具集 (tool families) and switch on what you need
-#    Every family is OFF by default; toolkit_help is always on and cannot be disabled.
+# 3) restart DSH, then open Settings → Toolkit (the dsh-toolkit settings card) and switch on what you need
+#    Every family is OFF by default; toolkit_check is always on and cannot be disabled.
 ```
 
 > ⚠️ **After editing the source you must copy it into the installed copy and restart.** `pnpm add/install file:...`
@@ -65,7 +66,7 @@ node scripts/test-changed.mjs --list     # print the plan only
 node scripts/test-changed.mjs --all      # force the full 37-suite run
 node scripts/test-changed.mjs --rebaseline   # record the baseline after a full green run (runs nothing)
 # It (1) maps **changed files** to affected suites, (2) always runs a set of **second-scale global gates**
-#   (docs-claims published-surface claims / toolkit-help's schema budget gate / output-contract's pinned
+#   (docs-claims published-surface claims / toolkit-check's schema budget gate / output-contract's pinned
 #   parameter surface / bin/check-package), and (3) syncs the source into the profile copy first.
 # **The state file is only updated when everything is green**, so a red batch keeps running next time.
 
@@ -112,23 +113,25 @@ lib/
   checkpoint/         checkpoint/rewind core + our own unified diff
   session/            session logs (multi-frame zstd, decoded frame by frame)
   tablediff/          table diff (adapters → projection → hash join)
-  help/               toolkit_help (lazily reads docs/TOOLKIT.md)
+  check/              toolkit_check (status report; reads the registration ledger)
+  status.js           in-memory registration/status ledger
+  skills.js           registers the usage guide as host skills (dsh-toolkit, dsh-toolkit-ast-rules)
   deps.js / errors.js
-docs/TOOLKIT.md       the on-demand help text (never injected into standing context)
+docs/TOOLKIT.md       English usage guide, content of the two host skills (never injected into standing context)
 test/                 37 self-test suites
 ```
 
 ## License and attribution
 
 - Released under **MIT** ([`LICENSE`](LICENSE)).
-- The repo **bundles one piece of upstream code**: `lib/search.js`, taken from `dsh-ast-grep@0.1.0` (MIT). We modified it in three ways (lazy-loading of the help document, graceful degradation when a help section is missing, everything else unchanged).
-- The `## ast-rules` section of `docs/TOOLKIT.md` is a **Chinese translation** of the [`ast-grep-mcp`](https://github.com/ast-grep/ast-grep-mcp) rule guide (MIT). Code blocks, property names and YAML examples are kept verbatim; where the translation is ambiguous, the upstream original wins.
+- The repo **bundles one piece of upstream code**: `lib/search.js`, taken from `dsh-ast-grep@0.1.0` (MIT). Our changes: the help-document loader was removed (the rule guide now lives in a host skill), parameter schemas are normalized for the host, and the search/dump/test logic still follows upstream.
+- The `## ast-rules` section of `docs/TOOLKIT.md` is an **English adaptation** of the [`ast-grep-mcp`](https://github.com/ast-grep/ast-grep-mcp) rule guide (MIT). Code blocks, property names and YAML examples are kept verbatim; where the adaptation is ambiguous, the upstream original wins.
 - Provenance, our modifications, the **verbatim third-party license texts** and the dependency license list are consolidated in **[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)**.
 
 ## Notes
 
 - Built primarily for **personal, day-to-day use**: localization/glossary diffing, session archaeology, and "make it possible to roll back". Interfaces may change as needs change.
 - Runs **host-side only**; it injects nothing into the web UI. Checkpoints live in `~/.dsh/checkpoints/dsh-toolkit/` (a **global** store with a single index shared across workspaces).
-- **All families ship off by default.** Turn them on per profile in *Settings → 工具集*; the switches apply **live** (no restart). `toolkit_help` is always available, so the model can ask which families are enabled before reaching for a tool.
+- **All families ship off by default.** Turn them on per profile in *Settings → Toolkit*; the switches apply **live** (no restart). `toolkit_check` is always available, so the model can ask which families are enabled before reaching for a tool; usage notes are loaded on demand through the `dsh-toolkit` skill.
 - Optional environment knobs: `DSH_TOOLKIT_BEACON_DIR` (where the load log `_toolkit-load.log` is written; defaults to `$DSH_HOME/dsh-toolkit` and the system temp dir), `DSH_TOOLKIT_CHECKPOINTS` (snapshot store), `DSH_TOOLKIT_CONFIG_FILES` (extra config files to include in a snapshot, `;`-separated) and `DSH_TOOLKIT_ALLOW_OUTSIDE_WRITES=1` (operator-only switch for `checkpoint` writes outside the workspace).
 - Declares its DSH compatibility range as **`engines.dsh = ">=0.2.0-rc.2 <0.5.0-0"`** (tested on 0.2.2-rc.5, 0.2.3-alpha.4, 0.3.0-rc.1–rc.5 and 0.4.0-rc.1). DSH 0.2.1+ gates plugin **activation** on `engines.dsh` when present (it then decides alone); without it, only `@deepseek-ai/dsh` / `@deepseek-ai/dsh-*` peer dependencies are checked — an unmet requirement blocks activation, with a user-granted version exemption as the escape hatch.

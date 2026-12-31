@@ -49,7 +49,7 @@ if (!session) {
 const OURS = new Set([
     'ast_search', 'ast_edit', 'ast_dump_tree', 'ast_test_rule',
     'session_list', 'session_read', 'session_diff', 'session_export',
-    'checkpoint', 'table_diff', 'table_peek', 'download', 'toolkit_help',
+    'checkpoint', 'table_diff', 'table_peek', 'download', 'toolkit_check',
 ])
 
 const cwd = resolve(value('--cwd', process.cwd()))

@@ -73,7 +73,7 @@ console.log('== L1 模块化 Lua：能读出数据表 ==')
     ok('L1 键是 loc_*（__luaKey）', r.records.map((x) => x.__luaKey).join(',') === 'loc_a,loc_b,loc_c', r.records.map((x) => x.__luaKey).join(','))
     ok('L1 两种键写法都认（en=… 与 ["zh-tw"]=…）', r.records[0].en === 'A {ammo} 50%' && r.records[0]['zh-tw'] === '甲甲' && r.records[0]['zh-cn'] === '甲 {ammo} 50%', JSON.stringify(r.records[0]).slice(0, 90))
     ok('L1 缺的语言就是缺（不补空串）', !('ru' in r.records[0]) && !('zh-cn' in r.records[2]))
-    ok('L1 note 说明选了哪张表', /curios_localizations/.test(String(r.stats.note)) && /最大的字面量表/.test(String(r.stats.note)), String(r.stats.note).slice(0, 76))
+    ok('L1 note 说明选了哪张表', /curios_localizations/.test(String(r.stats.note)) && /largest literal table/.test(String(r.stats.note)), String(r.stats.note).slice(0, 76))
 }
 
 console.log('== L2 多候选：选键最多的，并列出其它候选 ==')
@@ -97,7 +97,7 @@ return os.time()
 `
     const ra = luaRecords(text, { table: 'a' })
     ok('L3 table=a ⇒ 读到 a（2 条）', ra.stats.records === 2, `records=${ra.stats.records}`)
-    ok('L3 note 写明是按 table= 读的', /按 table="a" 读取/.test(String(ra.stats.note)), String(ra.stats.note).slice(0, 60))
+    ok('L3 note 写明是按 table= 读的', /read via table="a"/.test(String(ra.stats.note)), String(ra.stats.note).slice(0, 60))
     const err = throws(() => luaRecords(text, { table: 'nope' }))
     ok('L3 table= 指向不存在的表 ⇒ 报错并列出候选', err !== null && /big|b\(3/.test(err), String(err).slice(0, 92))
 }
@@ -106,7 +106,7 @@ console.log('== L4 读不出表 ⇒ 必须报错（不许静默降级）==')
 {
     const err = throws(() => luaRecords('local x = 1\nprint("hi")\nreturn x'))
     ok('L4 无字面量表 ⇒ 抛错', err !== null, String(err).slice(0, 70))
-    ok('L4 错误里说清原因与出路', /没有可读的字面量表/.test(String(err)) && /format=/.test(String(err)), String(err).slice(0, 120))
+    ok('L4 错误里说清原因与出路', /no readable literal table/.test(String(err)) && /format=/.test(String(err)), String(err).slice(0, 120))
 }
 
 console.log('== L5 顶层字面量表：行为不变 ==')
@@ -164,7 +164,7 @@ local t = { a = Utils.alpha, b = Utils.beta }
 return t
 `
     const err2 = throws(() => luaRecords(sentinelOnly))
-    ok('L8b 表里全是运行时表达式 ⇒ 报错（不返回 __expr 记录）', err2 !== null && /不是数据表|字面量表/.test(err2), String(err2).slice(0, 100))
+    ok('L8b 表里全是运行时表达式 ⇒ 报错（不返回 __expr 记录）', err2 !== null && /not a data table|literal table/.test(err2), String(err2).slice(0, 100))
 }
 
 console.log('== L9 glob：`**/` 必须匹配 0 层 ==')
@@ -177,9 +177,9 @@ console.log('== L9 glob：`**/` 必须匹配 0 层 ==')
     // ⚠️ glob 是 table_diff 的能力（table_peek 按设计只吃单个来源）
     const glob = join(dir, '**', '*.lua')
     const out = String(await diff.execute({ a: glob, b: glob, keyField: '__luaKey', limit: 3 }, exec))
-    ok('L9 `dir/**/*.lua` 同时吃到顶层与子目录（合并 2 个文件）', /合并 2 个文件/.test(out), out.split('\n').find((l) => /合并|只匹配/.test(l))?.slice(0, 90) ?? '(无 note)')
+    ok('L9 `dir/**/*.lua` 同时吃到顶层与子目录（合并 2 个文件）', /merged 2 files/.test(out), out.split('\n').find((l) => /merged|matched only/.test(l))?.slice(0, 90) ?? '(无 note)')
     const single = String(await diff.execute({ a: join(dir, 'sub', '*.lua'), b: join(dir, 'sub', '*.lua'), keyField: '__luaKey', limit: 2 }, exec))
-    ok('L9 glob 只匹配到 1 个文件时会提示写窄了', /只匹配到 1 个文件/.test(single), single.split('\n').find((l) => /只匹配/.test(l))?.slice(0, 80) ?? '(无提示)')
+    ok('L9 glob 只匹配到 1 个文件时会提示写窄了', /matched only 1 file/.test(single), single.split('\n').find((l) => /matched only/.test(l))?.slice(0, 80) ?? '(无提示)')
 }
 
 console.log('== L10 glob 里读不出的文件：跳过 + 点名（单个文件则硬失败）==')
@@ -190,9 +190,9 @@ console.log('== L10 glob 里读不出的文件：跳过 + 点名（单个文件�
     writeFileSync(join(dir, 'bad.lua'), 'local x = 1\nreturn x')   // 读不出（会抛错）
     const out = String(await diff.execute({ a: join(dir, '*.lua'), b: join(dir, '*.lua'), keyField: '__luaKey', limit: 2 }, exec))
     ok('L10 glob 里坏文件被跳过（比对仍完成）', /mode=values|mode=records/.test(out), out.split('\n').find((l) => /mode=/.test(l))?.slice(0, 60) ?? '')
-    ok('L10 跳过必须**点名**（不许静默）', /跳过了 1 个读不出的文件/.test(out) && /bad\.lua/.test(out), out.split('\n').find((l) => /跳过/.test(l))?.slice(0, 90) ?? '(无提示)')
+    ok('L10 跳过必须**点名**（不许静默）', /skipped 1 unreadable file/.test(out) && /bad\.lua/.test(out), out.split('\n').find((l) => /skipped/.test(l))?.slice(0, 90) ?? '(无提示)')
     const single = await rejects(() => diff.execute({ a: join(dir, 'bad.lua'), b: join(dir, 'bad.lua') }, exec))
-    ok('L10 单个显式文件读不出 ⇒ 仍然硬失败', single !== null && /读不出/.test(single), String(single).slice(0, 80))
+    ok('L10 单个显式文件读不出 ⇒ 仍然硬失败', single !== null && /could not read a data table/.test(single), String(single).slice(0, 80))
 }
 
 console.log('== L11 数据表前面的 helper 函数不得让整张表读不到（Darktide 第三轮）==')
@@ -254,7 +254,7 @@ console.log('== D1 工具层端到端：同文件按列比 + 骨架让 changed �
     const skelChanged = Number(/changed=(\d+)/.exec(skel)?.[1] ?? -1)
     ok('D1 原文对比：两条都算 changed', rawChanged === 2, `raw changed=${rawChanged}`)
     ok('D1 骨架对比：纯语序那条不再算 changed', skelChanged === 1, `skeleton changed=${skelChanged}`)
-    ok('D1 报告里回显 normalize 模式（不许让人以为比的是原文）', /已按 normalize=skeleton 归一化后比较/.test(skel), skel.split('\n').find((l) => /normalize=/.test(l))?.slice(0, 80) ?? '(未回显)')
+    ok('D1 报告里回显 normalize 模式（不许让人以为比的是原文）', /compared after normalization with normalize=skeleton/.test(skel), skel.split('\n').find((l) => /normalize=/.test(l))?.slice(0, 80) ?? '(未回显)')
 }
 
 console.log('== D2 多列一次比 ==')
@@ -265,7 +265,7 @@ console.log('== D2 多列一次比 ==')
     const q = String(await diff.execute({ a: p, b: p, keyField: '__luaKey', valueFields: 'en:zh-cn,en:zh-tw', limit: 3 }, exec))
     ok('D2 也接受逗号分隔字符串', /### 2\/2/.test(q))
     const conflict = await rejects(() => diff.execute({ a: p, b: p, valueField: 'en', valueFields: ['en:zh-cn'] }, exec))
-    ok('D2 与 valueField 同给 ⇒ 报错', conflict !== null && /不能同时给/.test(conflict), String(conflict).slice(0, 70))
+    ok('D2 与 valueField 同给 ⇒ 报错', conflict !== null && /cannot be combined/.test(conflict), String(conflict).slice(0, 70))
 }
 
 console.log('== D3 table_peek 预览归一化与选表 ==')
@@ -275,7 +275,7 @@ console.log('== D3 table_peek 预览归一化与选表 ==')
     ok('D3 头部回显 normalize=skeleton', /normalize: skeleton/.test(out), out.split('\n').slice(0, 5).join(' | ').slice(0, 100))
     ok('D3 note 说明选表来源', /curios_localizations/.test(out), out.split('\n').find((l) => /note:/.test(l))?.slice(0, 80) ?? '(无 note)')
     const perr = await rejects(() => peek.execute({ source: p, table: 'nope' }, exec))
-    ok('D3 table= 不存在时 peek 也报错', perr !== null && /没有这张字面量表/.test(String(perr)), String(perr).slice(0, 80))
+    ok('D3 table= 不存在时 peek 也报错', perr !== null && /has no such literal table/.test(String(perr)), String(perr).slice(0, 80))
 }
 
 rmSync(sandbox, { recursive: true, force: true })

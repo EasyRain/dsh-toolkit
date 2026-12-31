@@ -68,11 +68,11 @@ const PURPOSE = {
     session_diff: { use: [/diff/i, /not an lcs/i], floor: 150 },
     session_export: { use: [/jsonl/i, /atomic/i], floor: 160 },
     checkpoint: { use: [/snapshot/i, /roll back/i, /journal/i], floor: 515 },
-    table_diff: { use: [/glossar|locali|词表/i, /hash join/i, /无法比较/i], floor: 480 },
+    table_diff: { use: [/glossar|locali/i, /hash join/i, /NOT COMPARABLE/i], floor: 480 },
     table_peek: { use: [/parsed|how it was parsed/i, /table_diff/], floor: 158 },
     download: { use: [/downloader/i, /resume/i, /proxy/i], floor: 465 },
     file: { use: [/encoding/i, /expectedRevision/i, /atomic/i], floor: 300 },
-    toolkit_help: { use: [/gotchas/i, /topics/i, /ast-grep rule guidance/i], floor: 485 },
+    toolkit_check: { use: [/status/i, /families/i, /registered/i, /skill/i], floor: 335 },
 }
 
 console.log('== 1. 用途句还在（否则模型不知道该用它干什么） ==')
@@ -122,7 +122,7 @@ ok('PURPOSE 里没有已不存在的工具', phantom.length === 0, phantom.join(
 const totalBytes = registered.reduce((a, t) => a + Buffer.byteLength(JSON.stringify({ name: t.name, description: t.description ?? '', parameters: t.parameters ?? {} }), 'utf8'), 0)
 const descBytes = registered.reduce((a, t) => a + Buffer.byteLength(String(t.description ?? ''), 'utf8'), 0)
 console.log(`\n参考：描述合计 ${descBytes} B / 整份 schema ${totalBytes} B（${(100 * descBytes / totalBytes).toFixed(0)}%）；`
-    + ` 参数说明占大头是正常的（那是调用期契约），这块由 toolkit-help 的预算闸门管。`)
+    + ` 参数说明占大头是正常的（那是调用期契约），这块由 toolkit-check 的预算闸门管。`)
 // 兜底断言：描述不能重新膨胀到"用途文档"的程度（历史教训：把说明写进 schema = 每轮都付）
 ok('描述合计不超过整份 schema 的 45%', descBytes <= totalBytes * 0.45, `${(100 * descBytes / totalBytes).toFixed(0)}%`)
 
